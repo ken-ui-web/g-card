@@ -27,9 +27,11 @@ export function Card({ card, side = 'front', backType, damage, width, className 
 
   return (
     <div className={`card card--${side} ${card.rarity === 'SSR' ? 'card--ssr' : ''} ${className}`} style={width ? { width: `min(${width}px, 100%)` } : undefined} role="img" aria-label={label}>
-      <FramedArt frameId={frameId}>{side === 'back' && type === 'unknown' ? <span className="card__unknown" aria-hidden="true">?</span> : <img src={asset(image)} alt="" draggable={false} />}</FramedArt>
-      {side === 'back' && card.rarity === 'SSR' && <><img className="card__ssr-border" src={asset('images/card-parts/back-ssr-overlay.png')} alt="" draggable={false} /><span className="card__ssr-badge" aria-hidden="true">SSR</span></>}
-      {side === 'front' && damage !== null && damage !== undefined && <span className="card__damage" aria-hidden="true">{damage}</span>}
+      <FramedArt frameId={frameId}>
+        {side === 'back' && type === 'unknown' ? <span className="card__unknown" aria-hidden="true">?</span> : <img src={asset(image)} alt="" draggable={false} />}
+        {side === 'back' && card.rarity === 'SSR' && <><img className="card__ssr-border" src={asset('images/card-parts/back-ssr-overlay.png')} alt="" draggable={false} /><span className="card__ssr-badge" aria-hidden="true">SSR</span></>}
+        {side === 'front' && damage !== null && damage !== undefined && <span className="card__damage" aria-hidden="true">{damage}</span>}
+      </FramedArt>
     </div>
   );
 }
