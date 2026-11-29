@@ -17,19 +17,8 @@ export function ChristmasBanner({ event }: { event?: ChristmasEvent | null }) {
   return <a className="christmas-banner panel" href="#/christmas"><span aria-hidden="true">❄</span><div><small>{christmasActive(event) ? '開催中' : Date.now() < Date.parse(event.startAt) ? 'まもなく開催' : 'イベント終了'}</small><strong>{event.title}</strong><p>サンタに挑戦。4つのミッションで白銀のフレームを手に入れよう。</p></div><b>イベントを見る →</b></a>;
 }
 
-function HollySprig({ className = '' }: { className?: string }) {
-  return <svg className={`christmas-holly ${className}`} viewBox="0 0 160 90" fill="none" aria-hidden="true" focusable="false">
-    <path d="M77 66C49 61 21 43 7 15L30 17 32 3 49 24 65 17 65 38 86 42Z" fill="#397351" />
-    <path d="M83 65C109 64 143 48 155 18L135 19 128 4 115 25 97 18 98 40 77 43Z" fill="#245d40" />
-    <path d="M25 25 80 68 139 27" stroke="#d7c190" strokeWidth="2" />
-    <circle cx="71" cy="64" r="12" fill="#b63243" /><circle cx="91" cy="64" r="12" fill="#cf4050" /><circle cx="81" cy="78" r="11" fill="#a92238" />
-    <circle cx="68" cy="60" r="3" fill="#ffe3d3" /><circle cx="88" cy="60" r="3" fill="#ffe3d3" />
-  </svg>;
-}
-
 function ChristmasAtmosphere() {
   return <div className="christmas-atmosphere" aria-hidden="true">
-    <span className="christmas-bauble christmas-bauble--red" /><span className="christmas-bauble christmas-bauble--gold" />
     {Array.from({ length: 20 }, (_, i) => <i key={i} style={{ left:`${3 + i * 29 % 94}%`, top:`${i * 37 % 98}%`, '--snow-delay':`${-i * .7}s`, '--snow-duration':`${12 + i % 5 * 2}s` } as CSSProperties}>{i % 4 === 0 ? '❄' : '•'}</i>)}
   </div>;
 }
@@ -60,14 +49,14 @@ export function ChristmasPage() {
   const completed = missions.filter((mission) => mission.done).length;
 
   return <main className="app-shell christmas-page christmas-festival">
+    <div className="christmas-landscape" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}images/bg/christmas-event.webp`} alt="" fetchPriority="high" /></div>
     <ChristmasAtmosphere />
     <header className="app-header"><BrandIdentity href="#/home" /><a className="text-link" href="#/home">ホームへ</a></header>
-    <div className="christmas-garland" aria-hidden="true">{Array.from({ length:18 }, (_,i) => <i key={i} style={{ '--light-order':i } as CSSProperties} />)}</div>
     <div className="christmas-festival__content">
       {error ? <p className="portal-error" role="alert">{error}</p> : event === undefined ? <LoadingState text="イベントを読み込み中" /> : !event ? <section className="panel christmas-empty"><h1>イベントは準備中です</h1><p>クリスマスの特別なひとときを、お楽しみに。</p></section> : <>
         {preview && <p className="christmas-preview">先生用プレビュー · 進捗や報酬は記録されません</p>}
+        <div className="christmas-landscape-window" aria-hidden="true" />
         <section className="christmas-hero panel">
-          <HollySprig />
           <div className="christmas-hero__copy">
             <p className="eyebrow">G CARD · CHRISTMAS FESTIVAL</p>
             <h1>{event.title.split(/(クリスマス|イベント)/).map((word, i) => <span className={word === 'クリスマス' || word === 'イベント' ? 'christmas-title__word' : undefined} key={i}>{word}</span>)}</h1>
@@ -102,7 +91,7 @@ export function ChristmasPage() {
         </section>
 
         <section className="christmas-gifts" id="christmas-rewards" aria-labelledby="christmas-gifts-title">
-          <div className="christmas-section-heading"><div><p className="eyebrow">SPECIAL WINTER GIFTS</p><h2 id="christmas-gifts-title">クリスマスだけの特別なアイテム</h2></div><HollySprig /></div>
+          <div className="christmas-section-heading"><div><p className="eyebrow">SPECIAL WINTER GIFTS</p><h2 id="christmas-gifts-title">クリスマスだけの特別なアイテム</h2></div></div>
           <div className="christmas-rewards">
             <article className="panel christmas-gift christmas-gift--silver"><p className="eyebrow">全ミッション達成報酬</p><h2>白銀のクリスマスフレーム</h2><Card card={getCard('G006')} frameId={CHRISTMAS_FRAME_ID} width={210} /><p><b>フレームを装着したカードの効果が発動すると、HP+10。</b><br />最大HPを超えて回復できます。</p><p>「デッキ・図鑑」の「フレーム」から、デッキの1枚に装着。無料で付け替えでき、使ってもなくなりません。イベント終了後も使えます。</p><span className="christmas-gift__tag">ずっと使える、冬の思い出をカードに。</span></article>
             <article className="panel christmas-gift christmas-gift--santa"><p className="eyebrow">クリスマス限定SSR</p><h2>サンタアッパー</h2><Card card={getCard('G023')} width={210} /><p><b>30ダメージ＋自分のHPを10回復。</b><br />グー・SSR。あいこでも発動！</p><p>筋トレで最大50ダメージ。SSRはデッキに1枚まで。開催期間中、クリスマス限定パックに登場します。</p><a className="button button--ghost" href="#christmas-pack" onClick={(e) => jumpTo(e,'christmas-pack')}>限定パックを見る ↓</a></article>
@@ -112,14 +101,13 @@ export function ChristmasPage() {
         <section className="panel christmas-pack-feature" id="christmas-pack">
           <div className="christmas-pack-feature__art"><img src={packArtUrl('christmas')} alt="赤と緑、雪の結晶とリボンをあしらったクリスマス限定パック" /></div>
           <div><p className="eyebrow">CHRISTMAS LIMITED PACK</p><h2>クリスマス限定パック</h2><p>サンタアッパーが登場する、冬だけの特別なパック。<br />赤と緑に輝く包みから、あなたの1枚を見つけよう。</p><dl className="christmas-pack-facts"><div><dt>1パック</dt><dd>{event.packPrice.toLocaleString()} G</dd></div><div><dt>カード枚数</dt><dd>{event.packSize} 枚入り</dd></div></dl>{active && !preview ? <a className="button button--primary" href="#/shop?tab=pack">ショップで限定パックを見る →</a> : <p className="christmas-pack-feature__availability">{preview ? '公開後、開催期間中にショップで購入できます。' : Date.now() < Date.parse(event.startAt) ? '開催期間になるとショップで購入できます。' : 'このパックの販売期間は終了しました。'}</p>}</div>
-          <HollySprig />
         </section>
 
         <section className="christmas-santa panel" id="christmas-santa">
           <img src={`${import.meta.env.BASE_URL}images/cpu/santa.webp`} alt="対戦相手のサンタクロース" />
           <div><p className="eyebrow">SANTA CHALLENGE</p><h2>サンタからの挑戦状</h2><p>ライフ {event.cpuLife}・筋トレ＋{event.cpuTraining}（カードごとの上限まで）。</p>{active && <a className="button button--primary" href={preview?'#/battle?santa=1&preview=1':'#/battle?santa=1'}>自分のデッキで挑戦 →</a>}</div>
         </section>
-        <footer className="christmas-festival__footer"><HollySprig /><p>この冬の思い出を、あなたのカードに。</p><a href="#/home">ホームへ戻る →</a></footer>
+        <footer className="christmas-festival__footer"><p>この冬の思い出を、あなたのカードに。</p><a href="#/home">ホームへ戻る →</a></footer>
       </>}
     </div>
   </main>;
