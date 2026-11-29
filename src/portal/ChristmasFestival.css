@@ -74,6 +74,12 @@
 .christmas-festival .christmas-gift--silver h2 { color: #e1f4ee; }
 .christmas-festival .christmas-gift--santa { background: linear-gradient(150deg, #49232eea, #281c2aee); border-top: 4px solid #dfb27b; }
 .christmas-festival .christmas-gift > .card { margin: 22px auto; }
+.christmas-festival .card--ssr.card--front { isolation: isolate; animation: christmas-ssr-aura 3s ease-in-out infinite; }
+.christmas-festival .card--ssr.card--front::before { content: '✦'; position: absolute; z-index: 3; left: 8%; top: 6%; font-size: 12cqw; line-height: 1; color: #fff9d7; text-shadow: 0 0 7px #ffe286, 68cqw 10cqw #fff, 12cqw 72cqw #ffe69f, 68cqw 103cqw #fff, 35cqw 42cqw #ffefb0; pointer-events: none; animation: christmas-ssr-sparkle 2.6s ease-in-out infinite; }
+.christmas-festival .card--ssr.card--front::after { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(115deg, transparent 32%, #fff4 42%, #fffbd8b3 46%, #fff3 50%, transparent 60%); background-size: 300% 100%; mix-blend-mode: screen; animation: christmas-ssr-sheen 4.2s ease-in-out infinite; }
+@keyframes christmas-ssr-aura { 0%,100% { filter: drop-shadow(0 0 7px #ffd77288) drop-shadow(0 10px 13px #03071388); } 50% { filter: drop-shadow(0 0 19px #ffe8a8cc) drop-shadow(0 0 5px #fff7d3); } }
+@keyframes christmas-ssr-sparkle { 0%,100% { opacity: .25; transform: scale(.8); } 45%,60% { opacity: 1; transform: scale(1.08); } }
+@keyframes christmas-ssr-sheen { 0%,25% { background-position: 150% 0; opacity: 0; } 35% { opacity: .85; } 75% { background-position: -50% 0; opacity: .85; } 85%,100% { background-position: -50% 0; opacity: 0; } }
 .christmas-gift > p { margin: 12px 0; }
 .christmas-gift > .button { align-self: flex-start; margin-top: auto; }
 .christmas-gift__tag { color: #bce0d0; margin-top: auto; border-top: 1px solid #bbd5c944; padding-top: 16px; font-size: 13px; }
@@ -146,4 +152,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .christmas-atmosphere > i { display: none; }
+  .christmas-festival .card--ssr.card--front, .christmas-festival .card--ssr.card--front::before { animation: none; }
+  .christmas-festival .card--ssr.card--front::before { opacity: .5; }
+  .christmas-festival .card--ssr.card--front::after { display: none; animation: none; }
 }
