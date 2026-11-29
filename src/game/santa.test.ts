@@ -10,6 +10,15 @@ describe('サンタCPUの公開情報と思考',()=>{
     expect(santaPublicState(state)).toEqual(santaPublicState(other));
     expect(santaDecision(santaPublicState(state),7)).toEqual(santaDecision(santaPublicState(other),7));
   });
+  it('一度公開されたカードでも、暗号化後の秘密の種類変更は読まない',()=>{
+    const state=createBattle('cpu',config,7,[['G001','G002','C008','P003'],['G023','G010','G007','P010']]);
+    state.players[0].encrypted=true;
+    state.players[0].hand.forEach(card=>{card.revealedTo=[1];});
+    const other=structuredClone(state);
+    other.players[0].hand.forEach(card=>{card.currentType='paper';});
+    expect(santaPublicState(state)).toEqual(santaPublicState(other));
+    expect(santaDecision(santaPublicState(state),7)).toEqual(santaDecision(santaPublicState(other),7));
+  });
   it('Lv3との同条件の対戦を完走し、思考時間を計測する',()=>{
     let wins=0,losses=0,draws=0,maxMs=0;
     for(let seed=1;seed<=12;seed++){

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChristmasPage, christmasActive } from './portal/ChristmasPage';
-import { trainingCap } from './data/trainingCaps';
-import { santaPublicState, santaDeck, santaTargets } from './game/santa';
+import { santaPublicState } from './game/santa';
+import { santaDeck, santaDeckEntries } from './game/santaDecks';
 import { Card } from './components/Card';
 import { BattleDeckDock } from './components/BattleDeckDock';
 import { useScrolledPast } from './components/useScrolledPast';
@@ -30,7 +30,7 @@ const battleBackgroundStyle = { '--battle-bg': `url("${import.meta.env.BASE_URL}
 const cpuArtUrl = (level: CpuLevel) => `${import.meta.env.BASE_URL}images/cpu/lv${level}.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
 
 type Screen = 'menu' | 'deck' | 'battle' | 'result';
-type BattleUi = 'handoff' | 'select' | 'thinking' | 'round-intro' | 'reveal' | 'target' | 'summary';
+type BattleUi = 'handoff' | 'select' | 'thinking' | 'round-intro' | 'reveal' | 'target' | 'target-thinking' | 'target-error' | 'summary';
 type IntroStage = 'title' | 'suspense';
 type RevealStage = 'backs' | 'flipping' | 'fronts';
 
@@ -297,7 +297,7 @@ function App() {
       setStarting(false);
     }
     setNames(mode === 'cpu' ? [account?.profile.nickname || 'あなた', santa ? 'サンタクロース' : `CPU Lv${level}`] : [localNames[0].trim() || 'プレイヤー1', localNames[1].trim() || 'プレイヤー2']);
-    seed.current = Date.now() >>> 0;
+    seed.current = santa ? crypto.getRandomValues(new Uint32Array(1))[0] : Date.now() >>> 0;
     const ownEntries: DeckEntry[] = usingOwned ? ownedSelection.map((id) => {
       const owned = account!.ownedCards.find((card) => card.ownedId === id)!;
       return { cardId: owned.cardId, ownedId: id, trainLevel: owned.trainLevel, ...(owned.frameId ? { frameId: owned.frameId } : {}) };
@@ -305,7 +305,7 @@ function App() {
     const cpuConfig = battleConfig.find((deck) => deck.deckId === `cpu-${level}`);
     const sampleConfig = battleConfig.find((deck) => deck.deckId === 'sample');
     const cpuPool = cpuConfig?.cardIds.filter((id) => availableCards.some((card) => card.cardId === id));
-    const cpuDeck = santa ? santaDeck(event!.cpuCards, seed.current) : mode === 'cpu' ? chooseCpuDeck(ownEntries.map((entry) => typeof entry === 'string' ? entry : entry.cardId), level, seed.current, cpuPool && cpuPool.length >= 4 ? cpuPool : undefined) : null;
+    const cpuDeck = santa ? santaDeck(seed.current) : mode === 'cpu' ? chooseCpuDeck(ownEntries.map((entry) => typeof entry === 'string' ? entry : entry.cardId), level, seed.current, cpuPool && cpuPool.length >= 4 ? cpuPool : undefined) : null;
     if (cpuDeck) seed.current = cpuDeck.seed;
     setBattle(createBattle(mode, {
       initialLife: usingOwned ? account!.profile.maxLife : sampleConfig?.maxLife ?? settings.initialLife,
@@ -313,7 +313,7 @@ function App() {
       cpuTraining: santa ? 0 : cpuConfig?.rockTrainLevel ?? settings.cpuTraining,
       damages: { ...settings.damages },
       heals: { ...settings.heals },
-    }, seed.current, [ownEntries, santa ? cpuDeck!.ids.map((cardId) => ({ cardId, ownedId: `santa-${cardId}`, trainLevel: getCard(cardId).type === 'rock' ? Math.min(event!.cpuTraining, trainingCap(cardId)) : 0 })) : cpuDeck?.ids ?? selectedDeckIds]));
+    }, seed.current, [ownEntries, santa ? santaDeckEntries(cpuDeck!.ids, event!.cpuTraining) : cpuDeck?.ids ?? selectedDeckIds]));
     battleId.current = crypto.randomUUID();
     reportingId.current = '';
     setReward(null);
@@ -406,7 +406,7 @@ function App() {
     let index = startingAt;
     while (index < requests.length && mode === 'cpu' && requests[index].actor === 1) {
       const request = requests[index];
-      if (santa) { nextChoices.push(santaTargets(battle,seed.current)[index] ?? {}); index++; continue; }
+      if (santa) { setRoundChoices(nextChoices); setChoiceStep(index); setRewardError(''); setUi('target-thinking'); return; }
       let id = request.options[0]?.instanceId;
       if (request.kind === 'opponent' && request.effect.type === 'changeOpponentType') {
         const decision = chooseCpuTarget(toCpuView(battle), level, seed.current, request.effect.to);
@@ -436,6 +436,25 @@ function App() {
     setTurn(0);
     setUi(mode === 'local' ? 'handoff' : 'select');
   };
+
+  useEffect(() => {
+    if (ui !== 'target-thinking' || screen !== 'battle' || !battle || !santa) return;
+    const worker = new Worker(new URL('./game/santa.worker.ts', import.meta.url), { type: 'module' });
+    let cancelled = false;
+    const fail = () => { if (!cancelled) { setRewardError('サンタの効果選択をもう一度試してください。'); setUi('target-error'); } worker.terminate(); };
+    worker.onmessage = event => {
+      if (cancelled) return;
+      if (!event.data.choices) { fail(); return; }
+      const requests = choiceRequests(battle), chosen = [...roundChoices];
+      let index = choiceStep;
+      while (index < requests.length && requests[index].actor === 1) { chosen.push(event.data.choices[index]); index++; }
+      advanceChoice(chosen,index);
+      worker.terminate();
+    };
+    worker.onerror = fail;
+    worker.postMessage({ operation: 'targets', state: santaPublicState(battle), seed: seed.current, priorChoices: roundChoices });
+    return () => { cancelled = true; worker.terminate(); };
+  }, [ui, screen, battle, santa, roundChoices, choiceStep]);
 
   if (hash === '#/christmas' || hash.startsWith('#/christmas?')) return <ChristmasPage />;
   if (hash === '#/dev/tuning') return <TuningPage settings={settings} onChange={setSettings} />;
@@ -571,6 +590,8 @@ function App() {
           </div>)}</div>
           <div className="button-row">{revealStage === 'backs' && <><p className="reveal-hint">種類と勝敗を見たら、カードをめくろう。</p><button type="button" className="button button--primary" disabled={!canFlip} onClick={() => { playSfx('flip'); setRevealStage('flipping'); }}>{canFlip ? 'カードをめくる' : '勝敗を見てね…'}</button></>}{revealStage === 'fronts' && <button type="button" className="button button--primary" onClick={resolveReveal}>効果を見る</button>}</div>
         </div>}
+
+        {(ui === 'target-thinking' || ui === 'target-error') && <div className="target-panel panel">{ui === 'target-thinking' ? <LoadingState text="サンタが効果の使いどころを考え中" /> : <><p role="alert">{rewardError}</p><button type="button" className="button button--primary" onClick={() => { setRewardError(''); setUi('target-thinking'); }}>もう一度考える</button></>}</div>}
 
         {ui === 'target' && reveal && currentRequest && <div className="target-panel panel">
           <p className="eyebrow">CARD EFFECT</p>
