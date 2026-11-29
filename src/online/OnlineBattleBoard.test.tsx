@@ -12,6 +12,14 @@ const view: OnlineView = {
 };
 
 describe('オンライン対戦画面', () => {
+  it('合成済みSRは画像内と説明の両方に45ダメージ・40回復を表示する', () => {
+    const fused: OnlineEntry[] = [{cardId:'C018',trainLevel:1},{cardId:'P019',trainLevel:1},entries[0],entries[1]];
+    const html = renderToStaticMarkup(<OnlineBattleBoard view={view} side={0} entries={fused} opponentName="相手" busy={false} waiting={false} onPick={() => {}} />);
+    expect(html).toContain('45ダメージを与え、');
+    expect(html).toContain('HPを40回復する');
+    expect(html).toContain('45ダメージ＋相手の残りカード1枚');
+    expect((html.match(/class="fusion-label"/g) ?? []).length).toBe(2);
+  });
   it('オフラインと同じ配置で相手の裏面4枚と自分の選択カードを表示する', () => {
     const html = renderToStaticMarkup(<OnlineBattleBoard view={view} side={0} entries={entries} opponentName="相手" busy={false} waiting={false} onPick={() => {}} />);
     expect(html).toContain('class="selection-board panel"');

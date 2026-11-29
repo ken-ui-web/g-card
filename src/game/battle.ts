@@ -1,4 +1,4 @@
-import { getCard, initialCards, ssrCount, type CardEffect, type CardType, type Rarity } from '../data/cards';
+import { battleCardDefinition, getCard, initialCards, ssrCount, type CardEffect, type CardType, type Rarity } from '../data/cards';
 import { frameHeal, isFrameId } from '../data/frames';
 
 export type PlayerIndex = 0 | 1;
@@ -84,15 +84,15 @@ export function effectOrder(winner: RoundWinner, cards: readonly { cardId: strin
   return draw % 2 === 0 ? [0, 1] : [1, 0];
 }
 export function finalDamage(card: BattleCard, config: BattleConfig): number | null {
-  const definition = getCard(card.cardId);
+  const definition = battleCardDefinition(card.cardId, card.trainLevel);
   const effect = definition.effects.find((item) => item.type === 'damage');
   if (!effect || effect.type !== 'damage') return null;
-  const base = config.damages[card.cardId] ?? effect.amount;
+  const base = (config.damages[card.cardId] ?? effect.amount) + (card.cardId === 'C018' && card.trainLevel === 1 && config.damages[card.cardId] !== undefined ? 5 : 0);
   const training = definition.type === 'rock' ? (card.trainLevel + definition.trainingBonus) * definition.trainingMultiplier : 0;
   return Math.max(0, base + training);
 }
 export function shownDamage(state: BattleState, side: PlayerIndex, card: BattleCard): number | null {
-  const definition = getCard(card.cardId);
+  const definition = battleCardDefinition(card.cardId, card.trainLevel);
   const damage = definition.effects.find((effect) => effect.type === 'damage');
   const enemy = state.players[other(side)];
   if (damage?.type === 'damage') {
@@ -118,7 +118,7 @@ function createDeck(player: PlayerIndex, training: number, seed: number, entries
     return {
       instanceId: `${player}-${typeof entry === 'string' ? entry : entry.ownedId}`,
       cardId: card.cardId, rarity: card.rarity, originalType: card.type, currentType: card.type,
-      trainLevel: card.type === 'rock' ? typeof entry === 'string' ? training : entry.trainLevel : 0,
+      trainLevel: typeof entry !== 'string' && (card.cardId === 'C018' || card.cardId === 'P019') ? entry.trainLevel : card.type === 'rock' ? typeof entry === 'string' ? training : entry.trainLevel : 0,
       nullified: false,
       ...(typeof entry !== 'string' && entry.frameId ? { frameId: entry.frameId } : {}),
     };
@@ -238,7 +238,7 @@ export function finishRound(state: BattleState, selection?: string | RoundChoice
   for (const actor of actors) {
     const enemy = other(actor);
     const played = cards[actor];
-    for (const effect of getCard(played.cardId).effects) {
+    for (const effect of battleCardDefinition(played.cardId, played.trainLevel).effects) {
       if (effect.type === 'damage') {
         let amount = finalDamage(played, state.config) ?? 0;
         if (effect.condition === 'selfLifeLower' && players[actor].life < players[enemy].life) amount *= effect.multiplierIfCondition ?? 1;
@@ -254,7 +254,7 @@ export function finishRound(state: BattleState, selection?: string | RoundChoice
         events.push({ kind: 'heal', actor, amount: players[actor].life - before });
       } else if (effect.type === 'heal') {
         const before = players[actor].life;
-        players[actor].life = Math.max(before, Math.min(players[actor].maxLife, before + Math.max(0, state.config.heals?.[played.cardId] ?? effect.amount)));
+        players[actor].life = Math.max(before, Math.min(players[actor].maxLife, before + Math.max(0, (state.config.heals?.[played.cardId] ?? effect.amount) + (played.cardId === 'P019' && played.trainLevel === 1 && state.config.heals?.[played.cardId] !== undefined ? 5 : 0))));
         events.push({ kind: 'heal', actor, amount: players[actor].life - before });
       } else if (effect.type === 'selfDamage') {
         players[actor].life = Math.max(0, players[actor].life - effect.amount);

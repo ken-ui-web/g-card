@@ -12,7 +12,7 @@ import { SoundToggle } from './components/SoundToggle';
 import { BrandIdentity } from './components/BrandIdentity';
 import { showRewardCelebration } from './components/RewardCelebration';
 import { playSfx } from './audio/sfx';
-import { availableCards, defaultDeckIds, getCard, ssrCount, type CardDefinition, type CardType, typeLabels } from './data/cards';
+import { availableCards, battleCardDefinition, defaultDeckIds, getCard, ssrCount, type CardDefinition, type CardType, typeLabels } from './data/cards';
 import { selectedFromSlots, toDeckSlots, toggleDeckSlot, validDeckSlots, type DeckSlots } from './data/deckSlots';
 import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, shownDamage, requiredPick, type BattleCard, type BattleEvent, type BattleMode, type BattleState, type DeckEntry, type PlayerIndex, type RoundChoice, type RoundLog } from './game/battle';
 import { chooseCpuCard, chooseCpuDeck, chooseCpuTarget, nextRandom, toCpuView, type CpuLevel } from './game/cpu';
@@ -36,10 +36,11 @@ type RevealStage = 'backs' | 'flipping' | 'fronts';
 
 function configuredDamage(card: CardDefinition, settings: TuningSettings): number | null {
   const effect = card.effects.find((item) => item.type === 'damage');
-  return effect?.type === 'damage' ? settings.damages[card.cardId] ?? effect.amount : null;
+  return effect?.type === 'damage' ? (settings.damages[card.cardId] ?? effect.amount) + (card.cardId === 'C018' && card.fused && settings.damages[card.cardId] !== undefined ? 5 : 0) : null;
 }
 
 function cardText(card: CardDefinition, settings: TuningSettings): string {
+  if (card.fused) return card.text;
   const healing = card.effects.find((effect) => effect.type === 'heal');
   if (healing?.type === 'heal') return `ライフを${settings.heals[card.cardId] ?? healing.amount}回復`;
   const damage = configuredDamage(card, settings);
@@ -65,7 +66,7 @@ function BackRow({ cards, title, viewer, encrypted = false }: { cards: BattleCar
       <div className="back-row">
         {cards.map((instance) => (
           <div className="back-card" key={instance.instanceId}>
-            <Card frameId={instance.frameId} card={getCard(instance.cardId)} side={viewer !== undefined && instance.revealedTo?.includes(viewer) ? 'front' : 'back'} backType={encrypted && !instance.publicType && !instance.revealedTo?.includes(viewer!) ? 'unknown' : instance.currentType} />
+            <Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} side={viewer !== undefined && instance.revealedTo?.includes(viewer) ? 'front' : 'back'} backType={encrypted && !instance.publicType && !instance.revealedTo?.includes(viewer!) ? 'unknown' : instance.currentType} />
             <span>{encrypted && !instance.publicType && !instance.revealedTo?.includes(viewer!) ? '種類不明' : typeLabels[instance.currentType]}{!encrypted && instance.currentType !== instance.originalType ? '・変化' : ''}{viewer !== undefined && instance.revealedTo?.includes(viewer) ? `・${getCard(instance.cardId).name}` : ''}</span>
           </div>
         ))}
@@ -440,8 +441,8 @@ function App() {
   if (hash === '#/dev/tuning') return <TuningPage settings={settings} onChange={setSettings} />;
   if (hash === '#/online' || hash.startsWith('#/online?')) return <Suspense fallback={<main className="app-shell"><LoadingState text="オンライン対戦を読み込み中" cardTips /></main>}><OnlinePage /></Suspense>;
   if (hash === '#/ranking') return <Suspense fallback={<main className="app-shell"><LoadingState text="ランキングを読み込み中" /></main>}><RankingPage /></Suspense>;
-  if (hash === '#/home' || hash === '#/admin' || hash === '#/shop' || hash.startsWith('#/shop?') || hash === '#/training' || hash === '#/collection' || hash === '#/tests' || hash.startsWith('#/tests?') || hash === '#/reflections' || (!hash && portalConfigured)) {
-    const page = hash === '#/admin' ? 'admin' : hash === '#/shop' || hash.startsWith('#/shop?') ? 'shop' : hash === '#/training' ? 'training' : hash === '#/collection' ? 'collection' : hash === '#/tests' || hash.startsWith('#/tests?') ? 'tests' : hash === '#/reflections' ? 'reflections' : 'home';
+  if (hash === '#/home' || hash === '#/admin' || hash === '#/shop' || hash.startsWith('#/shop?') || hash === '#/training' || (hash === '#/collection' || hash.startsWith('#/collection?')) || hash === '#/tests' || hash.startsWith('#/tests?') || hash === '#/reflections' || (!hash && portalConfigured)) {
+    const page = hash === '#/admin' ? 'admin' : hash === '#/shop' || hash.startsWith('#/shop?') ? 'shop' : hash === '#/training' ? 'training' : (hash === '#/collection' || hash.startsWith('#/collection?')) ? 'collection' : hash === '#/tests' || hash.startsWith('#/tests?') ? 'tests' : hash === '#/reflections' ? 'reflections' : 'home';
     return <Portal page={page} />;
   }
 
@@ -456,7 +457,7 @@ function App() {
   const activeSlots = usingOwnedDeck ? ownedSlots : sampleSlots;
   const activeSelection = usingOwnedDeck ? ownedSelection : selectedDeckIds;
   const deckOptions = (usingOwnedDeck && account
-    ? account.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId)).map((owned) => ({ id: owned.ownedId, card: getCard(owned.cardId), trainLevel: owned.trainLevel, frameId: owned.frameId }))
+    ? account.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId)).map((owned) => ({ id: owned.ownedId, card: battleCardDefinition(owned.cardId, owned.trainLevel, owned.fusionUsed), trainLevel: owned.trainLevel, frameId: owned.frameId }))
     : sampleCards.map((card) => ({ id: card.cardId, card, trainLevel: 0, frameId: undefined as string | undefined })))
     .sort((a, b) => compareCards(a.card, b.card));
   const deckOptionById = new Map(deckOptions.map((item) => [item.id, item]));
@@ -514,7 +515,7 @@ function App() {
             const damage = item ? configuredDamage(item.card, settings) : null;
             return <div className={`battle-deck-slot${item?.card.rarity === 'SSR' ? ' deck-card--ssr' : ''}${!item ? ' battle-deck-slot--empty' : ''}`} key={index}>
               <small>{index + 1}枚目</small>
-              {item ? <><Card frameId={item.frameId} card={item.card} damage={damage === null ? null : damage + item.trainLevel * item.card.trainingMultiplier} width={100} /><strong>{item.card.name}</strong><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
+              {item ? <><Card frameId={item.frameId} card={item.card} trainLevel={item.trainLevel} damage={damage === null ? null : damage + item.trainLevel * item.card.trainingMultiplier} width={100} /><strong>{item.card.name}</strong><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
             </div>;
           })}
         </div>
@@ -549,7 +550,7 @@ function App() {
           <BackRow cards={opponent.hand} title={`${names[turn === 0 ? 1 : 0]}のカード`} viewer={turn} encrypted={opponent.encrypted} />
           <div className="board-divider"><span>VS</span></div>
           <div className="hand-block"><div className="hand-block__heading"><h3>{names[turn]}のカード</h3><span>残り {current.hand.length} 枚</span></div>
-            {ui === 'thinking' ? <div className="thinking"><img className="thinking__cpu" src={santa ? `${import.meta.env.BASE_URL}images/cpu/santa.webp` : cpuArtUrl(level)} alt="" /><h2>CPUが考え中…</h2><p>相手が選んだカードの中身は見ていません。</p></div> : current.hand.length === 1 && !current.blind ? <div className="final-open"><Card frameId={current.hand[0].frameId} card={getCard(current.hand[0].cardId)} damage={shownDamage(battle, turn, current.hand[0])} width={190} /><div><p className="eyebrow">FINAL ROUND</p><h2>最後の1枚</h2><p>{cardText(getCard(current.hand[0].cardId), settings)}。このカードを自動で選びます。公開の準備ができたら押してください。</p><button type="button" className="button button--primary" onClick={() => selectCard(current.hand[0].instanceId)}>オープン！</button></div></div> : <div className="select-grid">{current.hand.map((instance) => { const card = getCard(instance.cardId); const damage = shownDamage(battle, turn, instance); const forced = requiredPick(battle, turn); return <button type="button" className="select-card" key={instance.instanceId} disabled={!!forced && forced !== instance.instanceId} onClick={() => selectCard(instance.instanceId)}><Card frameId={instance.frameId} card={card} side={current.blind ? 'back' : 'front'} backType={current.blind ? 'unknown' : undefined} damage={current.blind ? null : damage} /><strong>{current.blind ? 'ランダムで選択' : card.name}</strong><span>{current.blind ? 'カードの中身は見えません' : `${typeLabels[instance.currentType]}${instance.currentType !== instance.originalType ? '（効果で変化）' : ''} · ${damage === null ? cardText(card, settings) : `最終ダメージ ${damage}`}`}</span><small>{forced === instance.instanceId ? 'このカードを出します' : 'このカードを出す'}</small></button>; })}</div>}
+            {ui === 'thinking' ? <div className="thinking"><img className="thinking__cpu" src={santa ? `${import.meta.env.BASE_URL}images/cpu/santa.webp` : cpuArtUrl(level)} alt="" /><h2>CPUが考え中…</h2><p>相手が選んだカードの中身は見ていません。</p></div> : current.hand.length === 1 && !current.blind ? <div className="final-open"><Card frameId={current.hand[0].frameId} card={battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel)} trainLevel={current.hand[0].trainLevel} damage={shownDamage(battle, turn, current.hand[0])} width={190} /><div><p className="eyebrow">FINAL ROUND</p><h2>最後の1枚</h2><p>{cardText(battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel), settings)}。このカードを自動で選びます。公開の準備ができたら押してください。</p><button type="button" className="button button--primary" onClick={() => selectCard(current.hand[0].instanceId)}>オープン！</button></div></div> : <div className="select-grid">{current.hand.map((instance) => { const card = battleCardDefinition(instance.cardId, instance.trainLevel); const damage = shownDamage(battle, turn, instance); const forced = requiredPick(battle, turn); return <button type="button" className="select-card" key={instance.instanceId} disabled={!!forced && forced !== instance.instanceId} onClick={() => selectCard(instance.instanceId)}><Card frameId={instance.frameId} card={card} side={current.blind ? 'back' : 'front'} backType={current.blind ? 'unknown' : undefined} damage={current.blind ? null : damage} /><strong>{current.blind ? 'ランダムで選択' : card.name}</strong><span>{current.blind ? 'カードの中身は見えません' : `${typeLabels[instance.currentType]}${instance.currentType !== instance.originalType ? '（効果で変化）' : ''} · ${damage === null ? cardText(card, settings) : `最終ダメージ ${damage}`}`}</span><small>{forced === instance.instanceId ? 'このカードを出します' : 'このカードを出す'}</small></button>; })}</div>}
           </div>
         </div>}
 
@@ -563,8 +564,8 @@ function App() {
           <div className="reveal-grid">{reveal.cards.map((instance, index) => <div className={`reveal-entry ${revealStage === 'backs' ? 'is-dealt' : ''} ${revealStage === 'backs' && reveal.winner === index ? 'is-winner' : ''}`} key={instance.instanceId}>
             <span>{names[index]}</span>
             <div className={`flip-card ${revealStage !== 'backs' ? 'is-flipped' : ''}`}><div className="flip-card__inner" style={{ transitionDuration: `${950 / settings.animationSpeed}ms` }} onTransitionEnd={(event) => { if (event.target === event.currentTarget && event.propertyName === 'transform' && revealStage === 'flipping') setRevealStage('fronts'); }}>
-              <div className="flip-card__face flip-card__face--back"><Card frameId={instance.frameId} card={getCard(instance.cardId)} side="back" backType={instance.currentType} /></div>
-              <div className="flip-card__face flip-card__face--front" aria-hidden={revealStage !== 'fronts'}><Card frameId={instance.frameId} card={getCard(instance.cardId)} damage={shownDamage(battle, index as PlayerIndex, instance)} /></div>
+              <div className="flip-card__face flip-card__face--back"><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} side="back" backType={instance.currentType} /></div>
+              <div className="flip-card__face flip-card__face--front" aria-hidden={revealStage !== 'fronts'}><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} damage={shownDamage(battle, index as PlayerIndex, instance)} /></div>
             </div></div>
             {revealStage === 'backs' ? <strong className="reveal-entry__type">{typeLabels[instance.currentType]}{reveal.winner === index ? ' · 勝ち' : reveal.winner === null ? ' · あいこ' : ' · 負け'}</strong> : revealStage === 'fronts' ? <strong className="reveal-entry__type">{getCard(instance.cardId).name}</strong> : null}
           </div>)}</div>
@@ -575,7 +576,7 @@ function App() {
           <p className="eyebrow">CARD EFFECT</p>
           <h2>{currentRequest.kind === 'allOpponent' ? 'カードの種類を変更しますか？' : `${names[currentRequest.actor]}が対象を選ぶ`}</h2>
           <p>{getCard(reveal.cards[currentRequest.actor].cardId).name}の効果：{getCard(reveal.cards[currentRequest.actor].cardId).text}</p>
-          {currentRequest.kind !== 'allOpponent' && <div className="target-grid">{currentRequest.options.map((instance) => <button type="button" className={`target-card ${selectedTarget === instance.instanceId ? 'is-selected' : ''}`} key={instance.instanceId} aria-pressed={selectedTarget === instance.instanceId} onClick={() => setSelectedTarget(instance.instanceId)}><Card frameId={instance.frameId} card={getCard(instance.cardId)} side={currentRequest.kind === 'own' || currentRequest.kind === 'encrypt' || instance.revealedTo?.includes(currentRequest.actor) ? 'front' : 'back'} backType={instance.currentType} /><strong>{typeLabels[instance.currentType]}</strong>{instance.currentType !== instance.originalType && <small>効果で変化</small>}</button>)}</div>}
+          {currentRequest.kind !== 'allOpponent' && <div className="target-grid">{currentRequest.options.map((instance) => <button type="button" className={`target-card ${selectedTarget === instance.instanceId ? 'is-selected' : ''}`} key={instance.instanceId} aria-pressed={selectedTarget === instance.instanceId} onClick={() => setSelectedTarget(instance.instanceId)}><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} side={currentRequest.kind === 'own' || currentRequest.kind === 'encrypt' || instance.revealedTo?.includes(currentRequest.actor) ? 'front' : 'back'} backType={instance.currentType} /><strong>{typeLabels[instance.currentType]}</strong>{instance.currentType !== instance.originalType && <small>効果で変化</small>}</button>)}</div>}
           {(currentRequest.kind === 'own' || currentRequest.kind === 'encrypt') && <label>変更後の種類<select value={selectedType} onChange={(event) => setSelectedType(event.target.value as typeof selectedType)}><option value="rock">グー</option><option value="scissors">チョキ</option><option value="paper">パー</option></select></label>}
           <div className="button-row">
             {currentRequest.optional && <button type="button" className="button button--ghost" onClick={() => advanceChoice([...roundChoices, {}], choiceStep + 1)}>変更しない</button>}
@@ -583,7 +584,7 @@ function App() {
           </div>
         </div>}
 
-        {ui === 'summary' && log && <div className="summary-panel panel"><p className="eyebrow">ROUND {log.round} RESULT</p><h2>{winnerName(log.winner)}</h2><div className="summary-cards">{log.cards.map((instance, index) => <div className={`summary-cards__entry${log.winner === index ? ' is-winner' : log.winner === null ? ' is-draw' : ''}`} key={instance.instanceId}><span>{names[index]}</span><Card frameId={instance.frameId} card={getCard(instance.cardId)} damage={shownDamage(battle, index as PlayerIndex, instance)} /></div>)}</div><div className="event-box">{log.events.map((event, index) => <RoundEvent key={index} event={event} names={names} />)}</div><button type="button" className="button button--primary" onClick={nextRound}>{battle.outcome !== null ? '結果を見る' : '次のラウンドへ'}</button></div>}
+        {ui === 'summary' && log && <div className="summary-panel panel"><p className="eyebrow">ROUND {log.round} RESULT</p><h2>{winnerName(log.winner)}</h2><div className="summary-cards">{log.cards.map((instance, index) => <div className={`summary-cards__entry${log.winner === index ? ' is-winner' : log.winner === null ? ' is-draw' : ''}`} key={instance.instanceId}><span>{names[index]}</span><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} damage={shownDamage(battle, index as PlayerIndex, instance)} /></div>)}</div><div className="event-box">{log.events.map((event, index) => <RoundEvent key={index} event={event} names={names} />)}</div><button type="button" className="button button--primary" onClick={nextRound}>{battle.outcome !== null ? '結果を見る' : '次のラウンドへ'}</button></div>}
         <div className="battle-footnote">CPU対戦はログイン中、結果画面でGポイントとミッションの進み具合を保存します。この端末での2人対戦に報酬はありません。</div>
       </section>}
 

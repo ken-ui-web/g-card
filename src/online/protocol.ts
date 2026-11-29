@@ -1,6 +1,6 @@
 import { beginRound, choiceRequests, compareTypes, effectOrder, finishRound, requiredPick, shownDamage, type BattleCard, type BattleConfig, type BattleState, type ChoiceRequest, type PlayerIndex, type RoundChoice, type Shield } from '../game/battle';
 import { isFrameId } from '../data/frames';
-import { cardById, getCard, ssrCount, type CardType } from '../data/cards';
+import { battleCardDefinition, cardById, getCard, ssrCount, type CardType } from '../data/cards';
 
 export type DeckMode = 'sample' | 'owned';
 export type OnlineResult = 'win' | 'draw' | 'loss';
@@ -117,7 +117,7 @@ async function deriveLegacyView(room: OnlineRoom): Promise<OnlineView> {
     if (winner === null) view.events.push(actors.length === 2 ? 'SSR同時発動！' : actors.length === 1 ? 'SSR発動！' : 'あいこ。効果は発動しません。');
     for (const actor of actors) {
       const loser = actor === 0 ? 1 : 0;
-      for (const effect of getCard(reveal[actor].card.cardId).effects) {
+      for (const effect of battleCardDefinition(reveal[actor].card.cardId, reveal[actor].card.trainLevel).effects) {
         if (effect.type === 'damage') {
           const definition = getCard(reveal[actor].card.cardId);
           const amount = effect.amount + (definition.type === 'rock' ? (reveal[actor].card.trainLevel + (definition.trainingBonus ?? 0)) * definition.trainingMultiplier : 0);

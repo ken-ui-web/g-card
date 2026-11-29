@@ -9,6 +9,7 @@ const trainingCaps = JSON.parse(fs.readFileSync('seed/trainingCaps.json', 'utf8'
 class Sheet {
   constructor(name) { this.name = name; this.rows = []; this.coerceDates = false; }
   cell(value) { return this.coerceDates && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : value; }
+  getName() { return this.name; }
   getLastRow() { return this.rows.length; }
   setFrozenRows() {}
   appendRow(row) { this.rows.push(row.map((value) => this.cell(value))); }
@@ -17,7 +18,7 @@ class Sheet {
   getRange(row, column, height = 1, width = 1) {
     return {
       getValues: () => Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => this.rows[row + y - 1]?.[column + x - 1] ?? '')),
-      setValues: (values) => { for (let y = 0; y < height; y++) { const line = this.rows[row + y - 1] ?? []; for (let x = 0; x < width; x++) line[column + x - 1] = this.cell(values[y][x]); this.rows[row + y - 1] = line; } },
+      setValues: (values) => { if(this.name==='OwnedCards' && context.__failEventWrite && ++context.__eventWrites===2)throw Error('Injected interrupted write'); for (let y = 0; y < height; y++) { const line = this.rows[row + y - 1] ?? []; for (let x = 0; x < width; x++) line[column + x - 1] = this.cell(values[y][x]); this.rows[row + y - 1] = line; } },
       setValue: (value) => { const line = this.rows[row - 1] ?? []; line[column - 1] = this.cell(value); this.rows[row - 1] = line; },
       clearContent: () => { for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (this.rows[row + y - 1]) this.rows[row + y - 1][column + x - 1] = ''; },
     };
@@ -58,7 +59,7 @@ vm.runInContext(fs.readFileSync('gas/OnlineEngine.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineSettlement.gs', 'utf8'), context);
 const call = (name, ...args) => vm.runInContext(name, context)(...args);
 call('setup');
-assert.equal(sheets.get('Cards').getLastRow(), 42);
+assert.equal(sheets.get('Cards').getLastRow(), 44);
 assert.equal(call('gcCardMaster_').filter((card) => !card.text || !card.image || !card.effects.length).length, 0, '40枚すべてに画像と効果を設定する');
 assert.equal(call('gcCardMaster_').find((card) => card.cardId === 'C014').rarity, 'SSR');
 for (const cardId of ['G007', 'G020', 'G021', 'G001']) assert.equal(call('gcTrainingCap_', cardId), trainingCaps.exceptions[cardId] ?? trainingCaps.default, '画面とGASの筋トレ上限を一致させる');
@@ -70,7 +71,7 @@ sheets.get('OwnedCards').rows[0] = sheets.get('OwnedCards').rows[0].slice(0, 7);
 sheets.get('Packs').rows = sheets.get('Packs').rows.map((row) => row.slice(0, 10));
 sheets.get('Packs').rows = sheets.get('Packs').rows.filter((row) => row[0] !== 'first-wave');
 call('setup');
-assert.equal(sheets.get('Cards').getLastRow(), 42);
+assert.equal(sheets.get('Cards').getLastRow(), 44);
 assert.equal(sheets.get('Cards').rows[0][13], 'trainingBonus');
 assert.equal(sheets.get('OwnedCards').rows[0][7], 'trainingSpent', '既存の学校シートに筋トレ累計列を追加する');
 assert.equal(sheets.get('Packs').rows[0][10], 'imageKey', '既存の学校シートにパック画像列を追加する');
@@ -78,7 +79,7 @@ assert.equal(call('gcPackMaster_').filter((pack) => pack.packId === 'first-wave'
 assert.equal(call('gcPackMaster_').find((pack) => pack.packId === 'starter').imageKey, 'starter');
 assert.equal(call('gcPackMaster_').find((pack) => pack.packId === 'first-wave').imageKey, 'first-wave');
 call('setup');
-assert.equal(sheets.get('Cards').getLastRow(), 42);
+assert.equal(sheets.get('Cards').getLastRow(), 44);
 const defaultWinMissionRow = sheets.get('Missions').rows.findIndex((row) => row[0] === 'daily-win') + 1;
 sheets.get('Missions').getRange(defaultWinMissionRow, 3).setValue('win_battle');
 sheets.get('Missions').appendRow(['online-win', 'daily', 'play_online', 1, 50, 'オンライン対戦で勝つ', true, 6]);

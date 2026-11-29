@@ -17,6 +17,26 @@ const restrictedShopConfig: PublicShopConfig = {
 };
 
 const storage = new Map<string, string>();
+
+it('ゲストも3パック目だけ確定し、合成の無料強化を売却返金に含めない', () => {
+  guestAction('setNickname',{nickname:'確認'},'nickname');
+  const raw=JSON.parse(storage.get('g-card-guest-v1')!);
+  raw.gPoint=5000;
+  raw.ownedCards.push({ownedId:'santa',cardId:'G023',trainLevel:8,trainingSpent:216},{ownedId:'material',cardId:'G023',trainLevel:0,trainingSpent:0});
+  storage.set('g-card-guest-v1',JSON.stringify(raw));
+  const fused=guestAction('fuseCard',{ownedId:'santa',materialId:'material'},'fuse-one') as EconomyState;
+  expect(fused.ownedCards.find(c=>c.ownedId==='santa')).toMatchObject({trainLevel:20,trainingSpent:216,fusionUsed:true});
+  expect((guestAction('fuseCard',{ownedId:'santa',materialId:'material'},'fuse-one') as EconomyState).gPoint).toBe(fused.gPoint);
+  const sold=guestAction('sellCard',{ownedId:'santa'},'sell-santa') as EconomyState;
+  expect(sold.gPoint-fused.gPoint).toBe(516);
+  const dates={startAt:new Date(Date.now()-1000).toISOString(),endAt:new Date(Date.now()+3600000).toISOString(),published:true};
+  installGuestShopConfig({...defaultShopConfig,christmas:dates as PublicShopConfig['christmas'],packs:[{packId:'christmas-2026',eventId:'christmas-2026',name:'クリスマス',price:1,cardsPerPack:3,rarityRates:{N:100},cardPool:['G001','G023'],pityCount:0}]});
+  const opened=[1,2,3,4].map(i=>guestAction('openPack',{packId:'christmas-2026'},`pack-${i}`) as EconomyState);
+  expect(opened.map(r=>r.guaranteedSanta)).toEqual([false,false,true,false]);
+  expect(opened[2].acquired?.map(c=>c.cardId)).toEqual(['G023','G001','G001']);
+  expect((guestAction('openPack',{packId:'christmas-2026'},'pack-3') as EconomyState).christmasPurchases).toBe(3);
+  expect((guestAction('bootstrap',{},'read') as BootstrapData).christmasPurchases).toBe(4);
+});
 beforeEach(() => {
   storage.clear();
   clearGuestShopConfig();

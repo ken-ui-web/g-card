@@ -1,4 +1,4 @@
-import { availableCards, getCard, ssrCount, type CardType } from '../data/cards';
+import { availableCards, battleCardDefinition, getCard, ssrCount, type CardType } from '../data/cards';
 import { trainingCap } from '../data/trainingCaps';
 import { beginRound, choiceRequests, finishRound, requiredPick, type BattleCard, type BattleState, type PlayerIndex, type RoundChoice } from './battle';
 import { nextRandom } from './cpu';
@@ -15,7 +15,7 @@ export function santaPublicState(state: BattleState): BattleState {
 }
 const strength = (card: BattleCard) => {
   if (!card.cardId || card.nullified) return 0;
-  return getCard(card.cardId).effects.reduce((sum,e) => sum + (e.type === 'damage' ? (e.amount + card.trainLevel * getCard(card.cardId).trainingMultiplier) * (e.hits ?? 1) : e.type === 'heal' ? e.amount * .7 : e.type === 'poison' ? 28 : e.type === 'changeAllOpponentType' ? 36 : e.type === 'shield' ? 18 : 14),0) + (getCard(card.cardId).rarity === 'SSR' ? 18 : 0);
+  return battleCardDefinition(card.cardId, card.trainLevel).effects.reduce((sum,e) => sum + (e.type === 'damage' ? (e.amount + card.trainLevel * getCard(card.cardId).trainingMultiplier) * (e.hits ?? 1) : e.type === 'heal' ? e.amount * .7 : e.type === 'poison' ? 28 : e.type === 'changeAllOpponentType' ? 36 : e.type === 'shield' ? 18 : 14),0) + (getCard(card.cardId).rarity === 'SSR' ? 18 : 0);
 };
 function value(state: BattleState): number {
   if (state.outcome !== null) return state.outcome === 'draw' ? 0 : state.outcome === 1 ? 2000 + state.players[1].life : -2000 - state.players[0].life;

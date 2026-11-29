@@ -1,0 +1,14 @@
+.fusion-art{position:relative;display:block;width:100%;container-type:inline-size;line-height:0}
+.fusion-art>img{display:block;width:100%;height:auto}
+.fusion-label{position:absolute;top:16.5%;left:50%;transform:translateX(-50%);padding:1.5% 5%;white-space:nowrap;font-size:5cqw;line-height:1.3;font-weight:900;color:#fff9e7;background:#743681ed;border:1px solid #ead7ff;border-radius:999px;box-shadow:0 2px 6px #0005;z-index:1}
+.fusion-art:has(.fusion-label){animation:fusion-power-up .65s ease-out}
+@keyframes fusion-power-up{0%{filter:brightness(1);transform:scale(1)}45%{filter:brightness(1.7) drop-shadow(0 0 15px #d6c2ff);transform:scale(1.035)}100%{filter:brightness(1);transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.fusion-art:has(.fusion-label){animation:none}}
+.fusion-effect{position:absolute;top:78%;left:10%;width:80%;height:16%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#f8fcff;color:#050e29;font-size:6.2cqw;line-height:1.18;font-weight:900;text-align:center;border-radius:12%;white-space:nowrap}
+.fusion-effect--G023{top:79%;left:9%;width:82%;height:14%;font-size:6.6cqw;background:#fffdf1}
+.framed-art__inner>.fusion-art{height:100%}
+.framed-art__inner>.fusion-art>img{height:100%;object-fit:fill}
+.economy-card>.fusion-art{max-width:200px;margin-inline:auto}
+.economy-page--compact .economy-card>.fusion-art{max-width:145px}
+.deck-slot>.fusion-art{max-width:105px;margin-inline:auto}
+@media(max-width:560px){.deck-slot>.fusion-art{max-width:62px}}

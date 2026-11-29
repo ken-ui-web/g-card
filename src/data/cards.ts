@@ -22,7 +22,12 @@ export type CardEffect =
   | { type: 'encrypt'; secretTypeChange: number }
   | { type: 'forceOpponentNext' };
 
+export const eventCardIds = ['G023', 'C018', 'P019'];
+export const isEventCard = (id: string) => eventCardIds.includes(id);
+
 export interface CardDefinition {
+  fused?: boolean;
+  runtimeTrainLevel?: number;
   cardId: string;
   name: string;
   type: CardType;
@@ -47,6 +52,8 @@ const descriptions: Record<string, string> = {
   G022: '30ダメージ。筋トレ値を＋20して計算',
   G015: '30ダメージ＋相手は残りカードをランダムに出す',
   G023: '30ダメージ＋10回復',
+  C018: '40ダメージ＋相手の残りカード1枚を効果なしにする',
+  P019: 'HP35回復＋次に受けるダメージを10減らす',
   C002: '30ダメージ', C003: '25ダメージ', C016: '15ダメージ。デッキにげんのうがあれば＋15',
   C004: '15ダメージ×2回', C008: '50ダメージ', C006: '40ダメージ',
   C007: '10ダメージ＋毎ラウンド終了時に毒10ダメージ',
@@ -86,4 +93,15 @@ export function getCard(cardId: string): CardDefinition {
   const card = cardById[cardId];
   if (!card) throw new Error(`不明なカード: ${cardId}`);
   return card;
+}
+
+// Non-rock event cards use the existing authenticated trainLevel slot (0/1)
+// for their one-time fusion. Wire commitments and server replay keep one format.
+export function battleCardDefinition(cardId: string, trainLevel = 0, fusionUsed = false): CardDefinition {
+  const base = getCard(cardId);
+  const boosted = (cardId === 'C018' || cardId === 'P019') && trainLevel === 1;
+  if (!boosted && !fusionUsed) return trainLevel > 0 ? { ...base, runtimeTrainLevel: trainLevel } : base;
+  return { ...base, runtimeTrainLevel: trainLevel, fused: true,
+    text: boosted ? (cardId === 'C018' ? '45ダメージ＋相手の残りカード1枚を効果なしにする' : 'HP40回復＋次に受けるダメージを10減らす') : base.text,
+    effects: boosted ? base.effects.map(effect => effect.type === 'damage' || effect.type === 'heal' ? { ...effect, amount: effect.amount + 5 } : effect) : base.effects };
 }

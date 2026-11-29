@@ -731,6 +731,49 @@ var GC_ONLINE_ENGINE = (() => {
           amount: 10
         }
       ]
+    },
+    {
+      cardId: "C018",
+      name: "\u30B9\u30CE\u30FC\u30D6\u30EC\u30FC\u30C9",
+      type: "scissors",
+      rarity: "SR",
+      effects: [
+        {
+          type: "damage",
+          amount: 40
+        },
+        {
+          type: "nullifyOpponentCard",
+          count: 1
+        }
+      ],
+      trainingMultiplier: 0,
+      trainingBonus: 0,
+      frontImage: "C018-front.webp",
+      shopPrice: null,
+      inPack: false
+    },
+    {
+      cardId: "P019",
+      name: "\u8056\u591C\u306E\u30D7\u30EC\u30BC\u30F3\u30C8",
+      type: "paper",
+      rarity: "SR",
+      effects: [
+        {
+          type: "heal",
+          amount: 35
+        },
+        {
+          type: "shield",
+          mode: "reduce",
+          amount: 10
+        }
+      ],
+      trainingMultiplier: 0,
+      trainingBonus: 0,
+      frontImage: "P019-front.webp",
+      shopPrice: null,
+      inPack: false
     }
   ];
 
@@ -751,6 +794,8 @@ var GC_ONLINE_ENGINE = (() => {
     G022: "30\u30C0\u30E1\u30FC\u30B8\u3002\u7B4B\u30C8\u30EC\u5024\u3092\uFF0B20\u3057\u3066\u8A08\u7B97",
     G015: "30\u30C0\u30E1\u30FC\u30B8\uFF0B\u76F8\u624B\u306F\u6B8B\u308A\u30AB\u30FC\u30C9\u3092\u30E9\u30F3\u30C0\u30E0\u306B\u51FA\u3059",
     G023: "30\u30C0\u30E1\u30FC\u30B8\uFF0B10\u56DE\u5FA9",
+    C018: "40\u30C0\u30E1\u30FC\u30B8\uFF0B\u76F8\u624B\u306E\u6B8B\u308A\u30AB\u30FC\u30C91\u679A\u3092\u52B9\u679C\u306A\u3057\u306B\u3059\u308B",
+    P019: "HP35\u56DE\u5FA9\uFF0B\u6B21\u306B\u53D7\u3051\u308B\u30C0\u30E1\u30FC\u30B8\u309210\u6E1B\u3089\u3059",
     C002: "30\u30C0\u30E1\u30FC\u30B8",
     C003: "25\u30C0\u30E1\u30FC\u30B8",
     C016: "15\u30C0\u30E1\u30FC\u30B8\u3002\u30C7\u30C3\u30AD\u306B\u3052\u3093\u306E\u3046\u304C\u3042\u308C\u3070\uFF0B15",
@@ -795,6 +840,18 @@ var GC_ONLINE_ENGINE = (() => {
     if (!card) throw new Error(`\u4E0D\u660E\u306A\u30AB\u30FC\u30C9: ${cardId}`);
     return card;
   }
+  function battleCardDefinition(cardId, trainLevel = 0, fusionUsed = false) {
+    const base = getCard(cardId);
+    const boosted = (cardId === "C018" || cardId === "P019") && trainLevel === 1;
+    if (!boosted && !fusionUsed) return trainLevel > 0 ? { ...base, runtimeTrainLevel: trainLevel } : base;
+    return {
+      ...base,
+      runtimeTrainLevel: trainLevel,
+      fused: true,
+      text: boosted ? cardId === "C018" ? "45\u30C0\u30E1\u30FC\u30B8\uFF0B\u76F8\u624B\u306E\u6B8B\u308A\u30AB\u30FC\u30C91\u679A\u3092\u52B9\u679C\u306A\u3057\u306B\u3059\u308B" : "HP40\u56DE\u5FA9\uFF0B\u6B21\u306B\u53D7\u3051\u308B\u30C0\u30E1\u30FC\u30B8\u309210\u6E1B\u3089\u3059" : base.text,
+      effects: boosted ? base.effects.map((effect) => effect.type === "damage" || effect.type === "heal" ? { ...effect, amount: effect.amount + 5 } : effect) : base.effects
+    };
+  }
 
   // src/data/frames.ts
   var CHRISTMAS_FRAME_ID = "christmas-2026";
@@ -819,15 +876,15 @@ var GC_ONLINE_ENGINE = (() => {
     return draw % 2 === 0 ? [0, 1] : [1, 0];
   }
   function finalDamage(card, config) {
-    const definition = getCard(card.cardId);
+    const definition = battleCardDefinition(card.cardId, card.trainLevel);
     const effect = definition.effects.find((item) => item.type === "damage");
     if (!effect || effect.type !== "damage") return null;
-    const base = config.damages[card.cardId] ?? effect.amount;
+    const base = (config.damages[card.cardId] ?? effect.amount) + (card.cardId === "C018" && card.trainLevel === 1 && config.damages[card.cardId] !== void 0 ? 5 : 0);
     const training = definition.type === "rock" ? (card.trainLevel + definition.trainingBonus) * definition.trainingMultiplier : 0;
     return Math.max(0, base + training);
   }
   function shownDamage(state, side, card) {
-    const definition = getCard(card.cardId);
+    const definition = battleCardDefinition(card.cardId, card.trainLevel);
     const damage = definition.effects.find((effect) => effect.type === "damage");
     const enemy = state.players[other(side)];
     if (damage?.type === "damage") {
@@ -942,7 +999,7 @@ var GC_ONLINE_ENGINE = (() => {
     for (const actor of actors) {
       const enemy = other(actor);
       const played = cards[actor];
-      for (const effect of getCard(played.cardId).effects) {
+      for (const effect of battleCardDefinition(played.cardId, played.trainLevel).effects) {
         if (effect.type === "damage") {
           let amount2 = finalDamage(played, state.config) ?? 0;
           if (effect.condition === "selfLifeLower" && players[actor].life < players[enemy].life) amount2 *= effect.multiplierIfCondition ?? 1;
@@ -958,7 +1015,7 @@ var GC_ONLINE_ENGINE = (() => {
           events.push({ kind: "heal", actor, amount: players[actor].life - before });
         } else if (effect.type === "heal") {
           const before = players[actor].life;
-          players[actor].life = Math.max(before, Math.min(players[actor].maxLife, before + Math.max(0, state.config.heals?.[played.cardId] ?? effect.amount)));
+          players[actor].life = Math.max(before, Math.min(players[actor].maxLife, before + Math.max(0, (state.config.heals?.[played.cardId] ?? effect.amount) + (played.cardId === "P019" && played.trainLevel === 1 && state.config.heals?.[played.cardId] !== void 0 ? 5 : 0))));
           events.push({ kind: "heal", actor, amount: players[actor].life - before });
         } else if (effect.type === "selfDamage") {
           players[actor].life = Math.max(0, players[actor].life - effect.amount);
@@ -1109,7 +1166,7 @@ var GC_ONLINE_ENGINE = (() => {
         view.events.push(actors.length === 2 ? "SSR\u540C\u6642\u767A\u52D5\uFF01" : actors.length === 1 ? "SSR\u767A\u52D5\uFF01" : "\u3042\u3044\u3053\u3002\u52B9\u679C\u306F\u767A\u52D5\u3057\u307E\u305B\u3093\u3002");
       for (const actor of actors) {
         const loser = actor === 0 ? 1 : 0;
-        for (const effect of getCard(reveal[actor].card.cardId).effects) {
+        for (const effect of battleCardDefinition(reveal[actor].card.cardId, reveal[actor].card.trainLevel).effects) {
           if (effect.type === "damage") {
             const definition = getCard(reveal[actor].card.cardId);
             const amount = effect.amount + (definition.type === "rock" ? (reveal[actor].card.trainLevel + (definition.trainingBonus ?? 0)) * definition.trainingMultiplier : 0);

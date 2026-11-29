@@ -9,7 +9,7 @@ import { LoadingState } from '../components/LoadingState';
 import { SsrGuide } from '../components/SsrGuide';
 import { SoundToggle } from '../components/SoundToggle';
 import { playSfx } from '../audio/sfx';
-import { availableCards, getCard, ssrCount, type CardType, typeLabels } from '../data/cards';
+import { battleCardDefinition, availableCards, getCard, ssrCount, type CardType, typeLabels } from '../data/cards';
 import { selectedFromSlots, toDeckSlots, toggleDeckSlot, validDeckSlots, type DeckSlots } from '../data/deckSlots';
 import { callApi, isGuest, savedSession, type BootstrapData } from '../portal/api';
 import { isBootstrapFresh, patchBootstrapCache, readBootstrapCache, requestBootstrap, writeBootstrapCache } from '../portal/bootstrapCache';
@@ -38,7 +38,7 @@ function onlinePool(account: BootstrapData): OnlinePoolItem[] {
 }
 
 function onlineCardDamage(pick: RoundPick): number | null {
-  const card = getCard(pick.card.cardId);
+  const card = battleCardDefinition(pick.card.cardId, pick.card.trainLevel);
   const damage = card.effects.find((effect) => effect.type === 'damage');
   return damage?.type === 'damage' ? damage.amount + (card.type === 'rock' ? (pick.card.trainLevel + (card.trainingBonus ?? 0)) * card.trainingMultiplier : 0) : null;
 }
@@ -96,8 +96,8 @@ function RoundPresentation({ view, side, names, onClose }: { view: OnlineView; s
       {stage === 'backs' && <p className="online-reveal-types" role="status">{typeLabels[cards[0].currentType ?? view.types[0][cards[0].index]]} <span>VS</span> {typeLabels[cards[1].currentType ?? view.types[1][cards[1].index]]}</p>}
       <div className="online-reveal-grid">{cards.map((pick, index) => <div key={index}><span>{names[index]}</span>
         <div className={`flip-card online-flip-card${stage === 'flipping' || stage === 'fronts' ? ' is-flipped' : ''}`}><div className="flip-card__inner">
-          <div className="flip-card__face flip-card__face--back" aria-hidden={stage === 'fronts'}><Card frameId={pick.card.frameId} card={getCard(pick.card.cardId)} side="back" backType={pick.currentType ?? view.types[index as 0 | 1][pick.index]} /></div>
-          <div className="flip-card__face flip-card__face--front" aria-hidden={stage !== 'fronts'}><Card frameId={pick.card.frameId} card={getCard(pick.card.cardId)} damage={view.revealDamage?.[index] ?? onlineCardDamage(pick)} /></div>
+          <div className="flip-card__face flip-card__face--back" aria-hidden={stage === 'fronts'}><Card frameId={pick.card.frameId} card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} side="back" backType={pick.currentType ?? view.types[index as 0 | 1][pick.index]} /></div>
+          <div className="flip-card__face flip-card__face--front" aria-hidden={stage !== 'fronts'}><Card frameId={pick.card.frameId} card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} damage={view.revealDamage?.[index] ?? onlineCardDamage(pick)} /></div>
         </div></div>
         {stage === 'backs' && <strong className="reveal-entry__type">{typeLabels[pick.currentType ?? view.types[index as 0 | 1][pick.index]]}{view.winner === index ? ' · 勝ち' : view.winner === null ? ' · あいこ' : ' · 負け'}</strong>}
       </div>)}</div>
@@ -383,7 +383,7 @@ export function OnlinePage() {
   const selectedValid = selectedFromSlots(selectedValidSlots);
   const dockCards = selectedValidSlots.map((id) => {
     const item = pool.find((candidate) => candidate.id === id);
-    return item ? getCard(item.cardId) : null;
+    return item ? battleCardDefinition(item.cardId, item.trainLevel) : null;
   });
   const selectedSsr = ssrCount(selectedValid.map((id) => pool.find((item) => item.id === id)!.cardId));
   const toggleSelectedCard = (id: string) => setSelectedSlots((slots) => {
@@ -532,7 +532,7 @@ export function OnlinePage() {
             <div className="battle-deck-slots" aria-label="選択中の4枚">
               {selectedValidSlots.map((id, index) => {
                 const item = pool.find((candidate) => candidate.id === id);
-                const card = item ? getCard(item.cardId) : null;
+                const card = item ? battleCardDefinition(item.cardId, item.trainLevel) : null;
                 return <div className={`battle-deck-slot${card?.rarity === 'SSR' ? ' deck-card--ssr' : ''}${!card ? ' battle-deck-slot--empty' : ''}`} key={index}>
                   <small>{index + 1}枚目</small>
                   {card && item ? <><Card frameId={item.frameId} card={card} width={100} /><strong>{card.name}</strong><span>{card.rarity} · {typeLabels[card.type]}</span><button type="button" aria-label={`${card.name}を外す`} onClick={() => toggleSelectedCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
@@ -546,7 +546,7 @@ export function OnlinePage() {
               {(['all', 'rock', 'scissors', 'paper'] as const).map((type) => <button type="button" key={type} aria-pressed={deckType === type} onClick={() => setDeckType(type)}>{type === 'all' ? 'すべて' : typeLabels[type]}</button>)}
             </div>
             <div className="online-deck-grid">{pool.filter((item) => !selectedValid.includes(item.id) && (deckType === 'all' || getCard(item.cardId).type === deckType)).map((item) => {
-              const card = getCard(item.cardId);
+              const card = battleCardDefinition(item.cardId, item.trainLevel);
               return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card frameId={item.frameId} card={card} width={110} /><strong>{card.name}</strong><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
             })}</div>
           </>}

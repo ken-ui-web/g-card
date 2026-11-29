@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card } from '../components/Card';
-import { getCard } from '../data/cards';
+import { battleCardDefinition, getCard } from '../data/cards';
 import { CHRISTMAS_FRAME_ID } from '../data/frames';
 import { callApi, isGuest, savedSession, type BootstrapData, type EconomyState, type PlayerFrame } from './api';
 import { patchBootstrapCache } from './bootstrapCache';
@@ -15,7 +15,7 @@ export function FrameCollection({ data, session, onChange }: { data: BootstrapDa
     catch (failure) { setError((failure as Error).message); } finally { setBusy(false); }
   };
   return <section className="frame-collection panel"><div><p className="eyebrow">MY FRAME</p><h2>白銀のクリスマスフレーム</h2><p>フレームを装着したカードの効果が発動すると、HP+10。最大HPを超えて回復できます。</p><p>付け替え無料・消費なし・イベント終了後も使えます。</p></div>
-    {!frame ? <p>クリスマスイベントの4つのミッションを達成すると獲得できます。<a href="#/christmas">イベントを見る →</a></p> : <><p>デッキの4枚から装着先を選んでください。現在の装着先：{data.ownedCards.find((card) => card.ownedId === frame.equippedOwnedId) ? getCard(data.ownedCards.find((card) => card.ownedId === frame.equippedOwnedId)!.cardId).name : 'なし'}</p><div className="christmas-deck">{data.lastDeck.map((id) => data.ownedCards.find((item) => item.ownedId === id)).filter((item) => !!item).map((owned) => <button key={owned.ownedId} className="frame-choice" disabled={busy || owned.ownedId === frame.equippedOwnedId} onClick={() => void equip(owned.ownedId)}><Card card={getCard(owned.cardId)} frameId={owned.frameId} width={155} /><strong>{getCard(owned.cardId).name}</strong><span>{owned.frameId ? '装着中 ✓' : 'このカードに装着'}</span></button>)}</div>{!data.lastDeck.length && <p>先にデッキの4枚を保存してください。</p>}<button className="button button--ghost" disabled={busy || !frame.equippedOwnedId} onClick={() => void equip('')}>{busy ? '装着先を保存中…' : 'フレームを外す'}</button></>}
+    {!frame ? <p>クリスマスイベントの4つのミッションを達成すると獲得できます。<a href="#/christmas">イベントを見る →</a></p> : <><p>デッキの4枚から装着先を選んでください。現在の装着先：{data.ownedCards.find((card) => card.ownedId === frame.equippedOwnedId) ? getCard(data.ownedCards.find((card) => card.ownedId === frame.equippedOwnedId)!.cardId).name : 'なし'}</p><div className="christmas-deck">{data.lastDeck.map((id) => data.ownedCards.find((item) => item.ownedId === id)).filter((item) => !!item).map((owned) => <button key={owned.ownedId} className="frame-choice" disabled={busy || owned.ownedId === frame.equippedOwnedId} onClick={() => void equip(owned.ownedId)}><Card card={battleCardDefinition(owned.cardId, owned.trainLevel, owned.fusionUsed)} trainLevel={owned.trainLevel} fusionUsed={owned.fusionUsed} frameId={owned.frameId} width={155} /><strong>{getCard(owned.cardId).name}</strong><span>{owned.frameId ? '装着中 ✓' : 'このカードに装着'}</span></button>)}</div>{!data.lastDeck.length && <p>先にデッキの4枚を保存してください。</p>}<button className="button button--ghost" disabled={busy || !frame.equippedOwnedId} onClick={() => void equip('')}>{busy ? '装着先を保存中…' : 'フレームを外す'}</button></>}
     {error && <p className="portal-error" role="alert">{error}</p>}
   </section>;
 }

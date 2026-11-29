@@ -1,9 +1,11 @@
+import { FusionLabel } from '../components/FusionLabel';
+import { LoadingState } from '../components/LoadingState';
 import { FramedArt } from '../components/FramedArt';
 import { FrameCollection } from './FrameCollection';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { callApi, isGuest, type BootstrapData, type CardMaster, type EconomyState, type OwnedCard, type PackMaster } from './api';
-import { availableCards, type CardType, typeLabels } from '../data/cards';
+import { availableCards, battleCardDefinition, type CardType, typeLabels } from '../data/cards';
 import { compareCards } from '../data/cardOrder';
 import { PortalIcon, type PortalIconName } from './Icons';
 import { playSfx } from '../audio/sfx';
@@ -15,6 +17,7 @@ import { useScrolledPast } from '../components/useScrolledPast';
 import { TrainingDock } from './TrainingDock';
 
 type Page = 'shop' | 'training' | 'collection';
+const FusionCollection = lazy(() => import('./FusionCollection').then(module => ({ default: module.FusionCollection })));
 type Feedback = { phase: 'working' | 'done' | 'error'; title: string; detail?: string; balance?: number; image?: string; workingKind?: 'pack' | 'card'; icon?: PortalIconName; acquired?: CardMaster[]; missions?: EconomyState['completedMissions'] };
 type FeedbackPlan = { working: string; workingImage?: string; workingKind?: 'pack' | 'card'; done: (result: EconomyState) => Omit<Feedback, 'phase' | 'balance' | 'missions'> };
 const cardImage = (card: CardMaster) => `${import.meta.env.BASE_URL}images/cards/${card.image}?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
@@ -27,13 +30,16 @@ function CardSizeToggle({ compact, onToggle }: { compact: boolean; onToggle: () 
 }
 
 function CardTile({ card, owned, frameId, children, className = '' }: { card: CardMaster; owned?: OwnedCard; frameId?: string; children?: React.ReactNode; className?: string }) {
-  const baseDamage = card.effects?.find((effect) => effect.type === 'damage')?.amount;
-  return <article className={`economy-card panel economy-card--${card.rarity.toLowerCase()} ${className}`}><FramedArt frameId={frameId ?? owned?.frameId}><img src={cardImage(card)} alt={`${card.name}のカード表面`} /></FramedArt><div className="economy-card__body"><h3><span className="economy-card__title" title={card.name}>{card.name}</span><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></h3><p className="economy-card__effect" title={card.text}>{card.text}</p>{owned && card.type === 'rock' && <p>筋トレ +{owned.trainLevel}{baseDamage !== undefined ? ` · 最終ダメージ ${baseDamage + (owned.trainLevel + card.trainingBonus) * card.trainingMultiplier}` : ''}</p>}{children}</div></article>;
+  const runtime = owned && availableCards.some(item => item.cardId === card.cardId) ? battleCardDefinition(card.cardId, owned.trainLevel, owned.fusionUsed) : null;
+  const text = runtime?.fused ? runtime.text : card.text;
+  const damageEffect = (runtime?.fused ? runtime : card).effects?.find((effect) => effect.type === 'damage');
+  const baseDamage = damageEffect && 'amount' in damageEffect ? damageEffect.amount : undefined;
+  return <article className={`economy-card panel economy-card--${card.rarity.toLowerCase()} ${className}`}><FramedArt frameId={frameId ?? owned?.frameId}><span className="fusion-art"><img src={cardImage(card)} alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="economy-card__body"><h3><span className="economy-card__title" title={card.name}>{card.name}</span><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></h3><p className="economy-card__effect" title={text}>{text}</p>{owned && card.type === 'rock' && <p>筋トレ +{owned.trainLevel}{baseDamage !== undefined ? ` · 最終ダメージ ${baseDamage + (owned.trainLevel + card.trainingBonus) * card.trainingMultiplier}` : ''}</p>}{children}</div></article>;
 }
 
 function PackContentsDialog({ pack, cards, onClose }: { pack: PackMaster; cards: CardMaster[]; onClose: () => void }) {
   return createPortal(<div className="economy-feedback-backdrop"><div className="economy-pack-dialog panel" role="dialog" aria-modal="true" aria-label={`${pack.name}の収録カード`}>
-    <p className="eyebrow">PACK CONTENTS</p><h2>{pack.name}の収録カード</h2>
+    <p className="eyebrow">PACK CONTENTS</p>{pack.eventId === 'christmas-2026' && <p>表示確率は通常抽選の1枚ごとの確率です。累計3パック目の1枠はサンタアッパー100％（イベント中1人1回）。残りは通常抽選です。</p>}<h2>{pack.name}の収録カード</h2>
     <p>確率は通常の抽選1回あたりです。同じレア度の収録カードから均等に選ばれます。</p>
     {pack.pityCount > 0 && <p>天井に達したパックの1枚目はSR以上確定となり、下記の確率とは異なります。</p>}
     <div className="economy-pack-contents">{packContents(pack, cards).map(({ card, chance }) => <div className="economy-pack-content" key={card.cardId}>
@@ -46,7 +52,7 @@ function PackContentsDialog({ pack, cards, onClose }: { pack: PackMaster; cards:
 function PackConfirmDialog({ pack, balance, onCancel, onConfirm }: { pack: PackMaster; balance: number; onCancel: () => void; onConfirm: () => void }) {
   return createPortal(<div className="economy-feedback-backdrop"><div className="economy-pack-confirm panel" role="dialog" aria-modal="true" aria-label="パック購入の確認">
     <p className="eyebrow">CONFIRM PURCHASE</p><h2>本当に開けますか？</h2>
-    <p>{pack.name}を{pack.price}Gで購入します。</p><p>購入後の所持：{(balance - pack.price).toLocaleString()}G</p>
+    <p>{pack.name}を{pack.price}Gで購入します。</p>{pack.eventId === 'christmas-2026' && <p>累計3パック目にサンタアッパー1枚確定（イベント中1人1回）。ほかの枠は通常抽選です。</p>}<p>購入後の所持：{(balance - pack.price).toLocaleString()}G</p>
     <div className="button-row"><button type="button" className="button button--ghost" autoFocus onClick={onCancel}>やめる</button><button type="button" className="button button--primary" onClick={onConfirm}>購入して開ける</button></div>
   </div></div>, document.body);
 }
@@ -83,7 +89,7 @@ export function EconomyFeedbackOverlay({ feedback, onClose }: { feedback: Feedba
 }
 
 export function EconomyPages({ page, session, data, onState, onRefreshShop }: { page: Page; session: string; data: BootstrapData; onState: (state: EconomyState) => void; onRefreshShop?: () => Promise<unknown> }) {
-  const [collectionTab, setCollectionTab] = useState<'deck' | 'catalog' | 'frames'>('deck');
+  const [collectionTab, setCollectionTab] = useState<'deck' | 'catalog' | 'frames' | 'fusion'>(() => new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'fusion' ? 'fusion' : 'deck');
   const [deckTypeTab, setDeckTypeTab] = useState<CardType>('rock');
   const [shopTab, setShopTab] = useState<'single' | 'pack'>(() => new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'pack' ? 'pack' : 'single');
   const [trainingTab, setTrainingTab] = useState<'muscle' | 'run'>('muscle');
@@ -147,7 +153,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
       workingKind: 'pack',
       done: (result) => ({
         title: 'パック開封！',
-        detail: `${result.acquired?.length ?? 0}枚のカードを手に入れました。`,
+        detail: `${result.acquired?.length ?? 0}枚のカードを手に入れました。${result.guaranteedSanta ? '3パック購入特典でサンタアッパー1枚確定！' : ''}`,
         acquired: (result.acquired ?? []).map((item) => cardById(item.cardId)).filter((card): card is CardMaster => Boolean(card)),
       }),
     });
@@ -260,6 +266,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
           <img className="economy-pack__image" src={packArtUrl(packArtKey(pack))} alt="" />
           <h2>{pack.name}</h2><p>{pack.cardsPerPack}枚入り · {pack.price}G</p>
           <p>今日の購入：{data.daily.packsBought} / {data.economy.packDailyLimit} パック</p>
+          {pack.eventId === 'christmas-2026' && <p className="christmas-pack-progress">{(data.christmasPurchases ?? 0) >= 3 ? 'サンタアッパー確定特典は受け取り済み' : `累計 ${data.christmasPurchases ?? 0}／3パック · あと${3-(data.christmasPurchases ?? 0)}パックでサンタアッパー確定！`}</p>}
           {pack.pityCount > 0 && <p>SR以上確定まであと{Math.max(0, pack.pityCount - data.profile.pityCounter)}パック</p>}
           <button className="button button--ghost" type="button" onClick={() => setPreviewPack(pack)}>収録カード</button>
           <button className="button button--primary" type="button" disabled={busy || data.profile.gPoint < pack.price || data.daily.packsBought >= data.economy.packDailyLimit} onClick={() => setPendingPack(pack)}>パックを開ける</button>
@@ -305,8 +312,8 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
   const ownedSorted = [...data.ownedCards].sort((a, b) => compareCards(cardById(a.cardId)!, cardById(b.cardId)!));
   const candidates = ownedSorted.filter((owned) => cardById(owned.cardId)?.type === deckTypeTab && !selectedIds.includes(owned.ownedId));
   return <>{feedbackOverlay}<section className={pageClass}><p className="eyebrow">MY COLLECTION</p><h1>デッキ・図鑑</h1><CardSizeToggle compact={compactCards} onToggle={toggleCardSize} />
-    <div className="collection-tabs" role="tablist" aria-label="デッキと図鑑"><button type="button" role="tab" aria-selected={collectionTab === 'deck'} onClick={() => setCollectionTab('deck')}>デッキ</button><button type="button" role="tab" aria-selected={collectionTab === 'catalog'} onClick={() => setCollectionTab('catalog')}>図鑑</button>{!isGuest(session) && (data.christmas || data.frames?.length) ? <button type="button" role="tab" aria-selected={collectionTab === 'frames'} onClick={() => setCollectionTab('frames')}>フレーム{data.frames?.length ? ' ❄' : ''}</button> : null}</div>
-    {collectionTab === 'frames' ? <FrameCollection data={data} session={session} onChange={onState} /> : collectionTab === 'deck' ? <div role="tabpanel"><p>所持カードから４枚選びます。SSRは1枚までです。同じ名前でも、所持カードごとに筋トレ値は異なります。</p>
+    <div className="collection-tabs" role="tablist" aria-label="デッキと図鑑">{(data.christmas || data.profile.role === 'admin' || data.ownedCards.some(item => ['G023','C018','P019'].includes(item.cardId))) && <button type="button" role="tab" aria-selected={collectionTab === 'fusion'} onClick={() => setCollectionTab('fusion')}>イベント合成</button>}<button type="button" role="tab" aria-selected={collectionTab === 'deck'} onClick={() => setCollectionTab('deck')}>デッキ</button><button type="button" role="tab" aria-selected={collectionTab === 'catalog'} onClick={() => setCollectionTab('catalog')}>図鑑</button>{!isGuest(session) && (data.christmas || data.frames?.length) ? <button type="button" role="tab" aria-selected={collectionTab === 'frames'} onClick={() => setCollectionTab('frames')}>フレーム{data.frames?.length ? ' ❄' : ''}</button> : null}</div>
+    {collectionTab === 'fusion' ? <Suspense fallback={<LoadingState text="合成画面を準備中" />}><FusionCollection data={data} session={session} onState={onState} /></Suspense> : collectionTab === 'frames' ? <FrameCollection data={data} session={session} onChange={onState} /> : collectionTab === 'deck' ? <div role="tabpanel"><p>所持カードから４枚選びます。SSRは1枚までです。同じ名前でも、所持カードごとに筋トレ値は異なります。</p>
       <div className="deck-selection-heading"><h2>選択中のカード</h2><span>{selectedIds.length} / 4 枚</span></div>
       <div className="deck-slots" aria-label="選択中の４枚">
         {selected.map((ownedId, index) => {
@@ -314,7 +321,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
           const card = owned ? cardById(owned.cardId) : null;
           return <div className={`deck-slot panel${card ? ` economy-card--${card.rarity.toLowerCase()}` : ' deck-slot--empty'}`} key={index}>
             <span className="deck-slot__number">{index + 1}枚目</span>
-            {card ? <><FramedArt frameId={owned?.frameId}><img src={cardImage(card)} alt={`${card.name}のカード表面`} /></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id))}>外す</button></>
+            {card ? <><FramedArt frameId={owned?.frameId}><span className="fusion-art"><img src={cardImage(card)} alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id))}>外す</button></>
               : <span className="deck-slot__placeholder">空き</span>}
           </div>;
         })}

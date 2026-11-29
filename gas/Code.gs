@@ -1,6 +1,7 @@
 // Gカード。学校アカウント所有のスプレッドシートに紐づけて使う。
 // 秘密の値と名簿は、このソースではなくスクリプトプロパティとシートに保存する。
 const GC_TZ = 'Asia/Tokyo';
+const GC_EVENT_CARD_IDS = ['G023','C018','P019'];
 const GC_HEADERS = {
   Users: ['email', 'role', 'class', 'number', 'name', 'nickname', 'gPoint', 'runCount', 'totalEarned', 'loginStreak', 'lastLoginDate', 'pityCounter', 'lastDeckJson', 'welcomeGiven', 'createdAt', 'updatedAt', 'trainingPolicyJson'],
   OwnedCards: ['ownedId', 'email', 'cardId', 'trainLevel', 'source', 'acquiredAt', 'soldAt', 'trainingSpent'],
@@ -68,6 +69,8 @@ const GC_CARDS = [
   ["P015", "ハッキング", "paper", "SSR", "相手の残りカードをすべてパーに変える", "[{\"type\":\"changeAllOpponentType\",\"to\":\"paper\"}]", 0, "P015-front.webp", "", true, true, 39, "", 0],
   ["P014", "プログラミング", "paper", "SSR", "相手の次のカードを指定する", "[{\"type\":\"forceOpponentNext\"}]", 0, "P014-front.webp", "", true, true, 40, "", 0],
   ["G023","サンタアッパー","rock","SSR","30ダメージ＋10回復","[{\"type\":\"damage\",\"amount\":30},{\"type\":\"heal\",\"amount\":10}]",1,"G023-front.webp","",false,false,41,"",0],
+  ["C018","スノーブレード","scissors","SR","40ダメージ＋相手の残りカード1枚を効果なしにする","[{\"type\":\"damage\",\"amount\":40},{\"type\":\"nullifyOpponentCard\",\"count\":1}]",0,"C018-front.webp","",false,false,42,"",0],
+  ["P019","聖夜のプレゼント","paper","SR","HP35回復＋次に受けるダメージを10減らす","[{\"type\":\"heal\",\"amount\":35},{\"type\":\"shield\",\"mode\":\"reduce\",\"amount\":10}]",0,"P019-front.webp","",false,false,43,"",0],
 ];
 const GC_INITIAL_CARDS = ['G001', 'G002', 'C008', 'P001'];
 const GC_TRAINING_POLICY_VERSION = '2026-11-10-v1';
@@ -94,7 +97,7 @@ const GC_ECONOMY_SETTINGS = [
 ];
 const GC_STARTER_PACK = ['starter', 'スタートパック', 200, 3, '{"N":70,"R":30}', '["G001","G002","C008","P001","P003"]', 0, '', '', true, 'starter'];
 const GC_FIRST_WAVE_PACK = ['first-wave', '第1弾パック', 200, 3, '{"N":68.5,"R":30,"SSR":1.5}', '["G001","G002","C008","P001","P003","G006","C002","P002","P017","C014"]', 0, '', '', true, 'first-wave'];
-const GC_ALL_CARD_IDS = GC_CARDS.filter(function (card) { return card[0] !== "G023"; }).map(function (card) { return card[0]; });
+const GC_ALL_CARD_IDS = GC_CARDS.filter(function (card) { return GC_EVENT_CARD_IDS.indexOf(card[0]) < 0; }).map(function (card) { return card[0]; });
 const GC_ALL_CARDS_PACK = ['all-cards', '全カードパック', 200, 3, '{"N":60,"R":30,"SR":8.5,"SSR":1.5}', JSON.stringify(GC_ALL_CARD_IDS), 10, '', '', true, 'all-cards'];
 const GC_PACK_IMAGE_KEYS = ['starter', 'first-wave', 'all-cards', 'limited', 'rare', 'ssr-guaranteed', 'christmas'];
 const GC_STARTER_DECKS = [
@@ -266,6 +269,8 @@ function gcDispatch_(request) {
     case 'buyCard': return gcBuyCard_(request.session, request.payload || {}, request.requestId);
     case 'sellCard': return gcSellCard_(request.session, request.payload || {}, request.requestId);
     case 'openPack': return gcOpenPack_(request.session, request.payload || {}, request.requestId);
+    case 'fuseCard': return gcFuseCard_(request.session, request.payload || {}, request.requestId);
+    case 'getEventStorageStatus': return gcEventStorageStatus_();
     case 'train': return gcTrain_(request.session, request.payload || {}, request.requestId);
     case 'saveDeck': return gcSaveDeck_(request.session, request.payload || {});
     case 'reportBattle': return gcReportBattle_(request.session, request.payload || {});
@@ -444,7 +449,7 @@ function gcEqual_(a, b) {
 function gcWithLock_(callback) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) gcError_('BUSY', '混み合っています。もう一度試してください');
-  try { const result = callback(); SpreadsheetApp.flush(); return result; } finally { lock.releaseLock(); }
+  try { gcRecoverEventTransactions_(); const result = callback(); SpreadsheetApp.flush(); return result; } finally { lock.releaseLock(); }
 }
 
 function gcLogin_(payload) {
@@ -518,7 +523,8 @@ function gcOwned_(email) {
   const cards = gcSheet_('OwnedCards').getDataRange().getValues().slice(1).filter(function (row) { return String(row[1]).toLowerCase() === email && !row[6]; }).map(function (row) {
     return { ownedId: row[0], cardId: row[2], trainLevel: Number(row[3] || 0), source: row[4], trainingSpent: row[7] === '' ? null : Number(row[7] || 0) };
   });
-  return gcFramedOwned_(email, cards);
+  const fused = gcFusionTargets_(email);
+  return gcFramedOwned_(email, cards.map(function (card) { return Object.assign(card, { fusionUsed: fused.indexOf(card.ownedId) >= 0 }); }));
 }
 
 function gcPackImageKey_(value, packId) {
@@ -675,7 +681,7 @@ function gcBootstrap_(token) {
       cardMaster: gcChristmasCards_(identity),
       lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
       packs: gcChristmasPacks_(gcPackMaster_()),
-      frames: gcFrames_(identity.email), christmas: gcChristmasView_(identity.email, false),
+      frames: gcFrames_(identity.email), christmas: gcChristmasView_(identity.email, false), christmasPurchases: gcChristmasPurchaseCount_(identity.email),
       battleConfig: gcBattleConfigRows_(),
       missions: gcMissionState_(identity.email, today),
       daily: (function () { const counter = gcCounter_(identity.email, today, false).values; return { cpuRewards: Number(counter[2] || 0), onlineRewards: Number(counter[3] || 0), packsBought: Number(counter[5] || 0) }; })(),
@@ -827,7 +833,7 @@ function gcState_(identity, extra) {
     gPoint: Number(user.gPoint || 0), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0),
     maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100),
     ownedCards: gcOwned_(identity.email), lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
-    frames: gcFrames_(identity.email), christmas: gcChristmasView_(identity.email, false),
+    frames: gcFrames_(identity.email), christmas: gcChristmasView_(identity.email, false), christmasPurchases: gcChristmasPurchaseCount_(identity.email),
     missions: gcMissionState_(identity.email, gcToday_()),
     daily: { cpuRewards: Number(counter[2] || 0), onlineRewards: Number(counter[3] || 0), packsBought: Number(counter[5] || 0) },
   }, extra || {});
@@ -1025,10 +1031,13 @@ function gcOpenPack_(token, payload, requestId) {
     if (gcPointLogEntry_(identity.email, 'open_pack', requestId)) {
       const cached = gcCachedResult_(identity.email, 'open_pack', requestId);
       if (cached) return cached;
+      const eventReceipt = gcEventSheet_('ChristmasPurchases').getDataRange().getValues().slice(1).find(function (row) { return row[0] === requestId && String(row[1]).toLowerCase() === identity.email; });
+      if (eventReceipt) return gcState_(identity, { acquired: JSON.parse(eventReceipt[3]), guaranteedSanta: eventReceipt[5] === true });
       const acquired = gcOwned_(identity.email).filter(function (card) { return card.source === 'pack:' + requestId; });
       return gcState_(identity, { acquired: acquired });
     }
     const pack = gcChristmasPacks_(gcPackMaster_()).find(function (item) { return item.packId === payload.packId; });
+    if (pack && pack.eventId === GC_CHRISTMAS_ID) return gcOpenChristmasPack_(identity, pack, requestId);
     const today = gcToday_();
     if (!pack || pack.startAt && pack.startAt.slice(0, 10) > today || pack && pack.endAt && pack.endAt.slice(0, 10) < today) gcError_('NOT_FOR_SALE', 'このパックは購入できません');
     const counter = gcCounter_(identity.email, today);
@@ -1037,7 +1046,7 @@ function gcOpenPack_(token, payload, requestId) {
     const user = gcUserObject_(record);
     if (Number(user.gPoint || 0) < pack.price) gcError_('NOT_ENOUGH_POINTS', 'Gポイントが足りません');
     const master = gcCardMaster_();
-    const pool = master.filter(function (card) { return (pack.eventId === GC_CHRISTMAS_ID || card.cardId !== 'G023' && card.inPack) && pack.cardPool.indexOf(card.cardId) >= 0; });
+    const pool = master.filter(function (card) { return (pack.eventId === GC_CHRISTMAS_ID || GC_EVENT_CARD_IDS.indexOf(card.cardId) < 0 && card.inPack) && pack.cardPool.indexOf(card.cardId) >= 0; });
     const rates = Object.keys(pack.rarityRates).filter(function (rarity) { return Number(pack.rarityRates[rarity]) > 0; }).map(function (rarity) { return { rarity: rarity, rate: Number(pack.rarityRates[rarity]), cards: pool.filter(function (card) { return card.rarity === rarity; }) }; });
     if (!Number.isInteger(pack.cardsPerPack) || pack.cardsPerPack < 1 || pack.cardsPerPack > 10 ||
         !rates.length || rates.some(function (item) { return !item.cards.length || !Number.isFinite(item.rate) || item.rate <= 0; }) ||

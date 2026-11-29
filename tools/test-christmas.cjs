@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-module.exports = ({call,sheets,token,studentToken,email,student,id}) => {
+module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => {
   const read = () => JSON.parse(JSON.stringify(call('gcAdminChristmas_',token).config));
   let config=read();
   const santaRow = sheets.get('Cards').rows.find((row) => row[0] === 'G023');
@@ -36,6 +36,13 @@ module.exports = ({call,sheets,token,studentToken,email,student,id}) => {
   const purchase=id(),acquired=call('gcOpenPack_',studentToken,{packId:pack.packId},purchase);
   assert.ok(acquired.acquired.every((card)=>card.cardId==='G023'),'限定パックからサンタアッパーが出る');
   assert.equal(call('gcOpenPack_',studentToken,{packId:pack.packId},purchase).gPoint,acquired.gPoint,'再送で再購入しない');
+  const p2=call('gcOpenPack_',studentToken,{packId:pack.packId},id());
+  const thirdId=id(),p3=call('gcOpenPack_',studentToken,{packId:pack.packId},thirdId);
+  assert.equal(p2.christmasPurchases,2);assert.equal(p3.christmasPurchases,3);assert.equal(p3.guaranteedSanta,true);
+  assert.equal(p3.acquired[0].cardId,'G023');
+  const replay3=call('gcOpenPack_',studentToken,{packId:pack.packId},thirdId);
+  assert.equal(replay3.gPoint,p3.gPoint);assert.equal(replay3.christmasPurchases,3);
+  const p4=call('gcOpenPack_',studentToken,{packId:pack.packId},id());assert.equal(p4.guaranteedSanta,false);
   assert.equal(call('gcPackMaster_').find((item)=>item.packId==='all-cards').cardPool.includes('G023'),false);
   call('gcSubmitTest_',studentToken,{testId:knowledge,answers:{[question]:'B'}},id());
   assert.equal(call('gcChristmasView_',student,false).progress.knowledgeDone,false);
@@ -71,5 +78,41 @@ module.exports = ({call,sheets,token,studentToken,email,student,id}) => {
   assert.equal(call('gcOwned_',student).filter((card)=>card.frameId).length,1,'終了後も付け替えできる');
   assert.equal(call('gcBootstrap_',studentToken).cardMaster.some((card)=>card.cardId==='G023'),true,'イベント後も所持カードを使える');
   assert.equal(call('gcChristmasProgress_',student).values[6],true,'公開停止でも達成記録を保持');
+  // Fusion remains available after the event ends. The wire slot trainLevel=1
+  // carries the SR fusion; free Santa training never increases trainingSpent.
+  const fusionEmail='fusion@'+student.split('@')[1],now=new Date().toISOString();
+  sheets.get('Users').appendRow([fusionEmail,'student','','','合成確認','',5000,0,5000,0,'',0,'',true,now,now]);
+  const ft=call('gcSignSession_',fusionEmail,'student',call('gcSettings_'));
+  const add=(cardId,level=0,spent=0)=>{const ownedId=id();sheets.get('OwnedCards').appendRow([ownedId,fusionEmail,cardId,level,'test',now,'',spent]);return ownedId;};
+  for(const card of ['G001','G002','C008','P001'])add(card);
+  const target=add('G023',8,216),material=add('G023',2,42),request=id();
+  context.__failEventWrite=true;context.__eventWrites=0;
+  assert.throws(()=>call('gcFuseCard_',ft,{ownedId:target,materialId:material},request),/保存/);
+  assert.equal(call('gcOwned_',fusionEmail).find(c=>c.ownedId===target).trainLevel,20,'first step applied before interrupted material write');
+  assert.ok(call('gcOwned_',fusionEmail).some(c=>c.ownedId===material),'interrupted write remains recoverable from journal');
+  context.__failEventWrite=false;
+  const fused=call('gcFuseCard_',ft,{ownedId:target,materialId:material},request);
+  assert.equal(sheets.get('EventTransactions').rows.filter(r=>r[2]==='pending').length,0);
+  assert.ok(sheets.get('EventTransactions').rows.slice(1).every(r=>r[1]===''),'completed journal payload is cleared');
+  assert.equal(fused.fused.added,12);assert.equal(fused.fused.refund,42);
+  assert.equal(fused.ownedCards.find(c=>c.ownedId===target).trainLevel,20);
+  assert.equal(fused.ownedCards.find(c=>c.ownedId===target).trainingSpent,216);
+  assert.equal(fused.ownedCards.find(c=>c.ownedId===target).fusionUsed,true);
+  assert.equal(fused.ownedCards.some(c=>c.ownedId===material),false);
+  assert.equal(call('gcFuseCard_',ft,{ownedId:target,materialId:material},request).gPoint,fused.gPoint,'retry refunds once');
+  assert.throws(()=>call('gcFuseCard_',ft,{ownedId:target,materialId:add('G023')},id()),/合成済み/);
+  assert.throws(()=>call('gcFuseCard_',ft,{ownedId:target,materialId:call('gcOwned_',student)[0].ownedId},id()),/同じ名前/);
+  const beforeSale=call('gcState_',call('gcSession_',ft,false)).gPoint;
+  assert.equal(call('gcSellCard_',ft,{ownedId:target},id()).gPoint,beforeSale+300+216,'free fusion levels are not cash refunds');
+  const near=add('G023',15,510),nearMat=add('G023');
+  assert.equal(call('gcFuseCard_',ft,{ownedId:near,materialId:nearMat},id()).fused.added,5);
+  for(const cardId of ['C018','P019']){
+    const a=add(cardId),b=add(cardId);const result=call('gcFuseCard_',ft,{ownedId:a,materialId:b},id());
+    assert.equal(result.ownedCards.find(c=>c.ownedId===a).trainLevel,1);
+    assert.equal(result.ownedCards.find(c=>c.ownedId===a).trainingSpent,0);
+    assert.equal(result.fused.added,5);
+    assert.throws(()=>call('gcTrain_',ft,{items:[{kind:'muscle',ownedId:a,count:1}]},id()),/筋トレ/);
+  }
+  console.log('Fusion: interrupted write recovery, retry, 8+12 cap, clipped cap, single use, ownership, paid-only refunds, SR wire level OK');
   console.log('Christmas: draft/publication, dates, tests, packs, normal wins, idempotent unlock, permanent frame and authorization OK');
 };

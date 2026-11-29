@@ -702,5 +702,48 @@
         "amount": 10
       }
     ]
+  },
+  {
+    "cardId": "C018",
+    "name": "スノーブレード",
+    "type": "scissors",
+    "rarity": "SR",
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 40
+      },
+      {
+        "type": "nullifyOpponentCard",
+        "count": 1
+      }
+    ],
+    "trainingMultiplier": 0,
+    "trainingBonus": 0,
+    "frontImage": "C018-front.webp",
+    "shopPrice": null,
+    "inPack": false
+  },
+  {
+    "cardId": "P019",
+    "name": "聖夜のプレゼント",
+    "type": "paper",
+    "rarity": "SR",
+    "effects": [
+      {
+        "type": "heal",
+        "amount": 35
+      },
+      {
+        "type": "shield",
+        "mode": "reduce",
+        "amount": 10
+      }
+    ],
+    "trainingMultiplier": 0,
+    "trainingBonus": 0,
+    "frontImage": "P019-front.webp",
+    "shopPrice": null,
+    "inPack": false
   }
 ]

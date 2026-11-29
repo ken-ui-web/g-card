@@ -92,6 +92,7 @@ export function mergeEconomy(data: BootstrapData, state: EconomyState): Bootstra
     frames: state.frames ?? data.frames,
     christmas: state.christmas === undefined ? data.christmas : state.christmas,
     profile: { ...data.profile, gPoint: state.gPoint, maxLife: state.maxLife, runCount: state.runCount, pityCounter: state.pityCounter },
+    christmasPurchases: state.christmasPurchases ?? data.christmasPurchases,
     ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily,
   };
 }

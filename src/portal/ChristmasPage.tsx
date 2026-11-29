@@ -73,7 +73,7 @@ export function ChristmasPage() {
         </section>
 
         <nav className="christmas-section-nav" aria-label="イベントの案内">
-          {[['christmas-missions','特別ミッション'],['christmas-rewards','カードとフレーム'],['christmas-pack','限定パック'],['christmas-santa','サンタに挑戦']].map(([id,label]) => <a key={id} href={`#${id}`} onClick={(e) => jumpTo(e,id)}>{label}<span aria-hidden="true">↓</span></a>)}
+          {[['christmas-missions','特別ミッション'],['christmas-rewards','限定カード・合成'],['christmas-pack','限定パック'],['christmas-santa','サンタに挑戦']].map(([id,label]) => <a key={id} href={`#${id}`} onClick={(e) => jumpTo(e,id)}>{label}<span aria-hidden="true">↓</span></a>)}
         </nav>
 
         <section className="panel christmas-missions" id="christmas-missions">
@@ -96,11 +96,16 @@ export function ChristmasPage() {
             <article className="panel christmas-gift christmas-gift--silver"><p className="eyebrow">全ミッション達成報酬</p><h2>白銀のクリスマスフレーム</h2><Card card={getCard('G006')} frameId={CHRISTMAS_FRAME_ID} width={210} /><p><b>フレームを装着したカードの効果が発動すると、HP+10。</b><br />最大HPを超えて回復できます。</p><p>「デッキ・図鑑」の「フレーム」から、デッキの1枚に装着。無料で付け替えでき、使ってもなくなりません。イベント終了後も使えます。</p><span className="christmas-gift__tag">ずっと使える、冬の思い出をカードに。</span></article>
             <article className="panel christmas-gift christmas-gift--santa"><p className="eyebrow">クリスマス限定SSR</p><h2>サンタアッパー</h2><Card card={getCard('G023')} width={210} /><p><b>30ダメージ＋自分のHPを10回復。</b><br />グー・SSR。あいこでも発動！</p><p>筋トレで最大50ダメージ。SSRはデッキに1枚まで。開催期間中、クリスマス限定パックに登場します。</p><a className="button button--ghost" href="#christmas-pack" onClick={(e) => jumpTo(e,'christmas-pack')}>限定パックを見る ↓</a></article>
           </div>
+          <div className="christmas-event-cards">
+            <article className="panel christmas-gift christmas-gift--silver"><p className="eyebrow">クリスマス限定SR · チョキ</p><h2>スノーブレード</h2><Card card={getCard('C018')} width={220} /><p><b>40ダメージ。相手の残りカード1枚の効果を無効にします。</b></p><p>氷の刃で攻撃し、相手のカードを凍結。凍ったカードもじゃんけんには参加しますが、効果は発動しません。</p><span className="christmas-gift__tag">同名カードを合成すると45ダメージに！</span></article>
+            <article className="panel christmas-gift christmas-gift--santa"><p className="eyebrow">クリスマス限定SR · パー</p><h2>聖夜のプレゼント</h2><Card card={getCard('P019')} width={220} /><p><b>HPを35回復。次に受けるダメージを10軽減します。</b></p><p>回復と守りを届ける特別な贈り物。通常の回復は最大HPまでです。SR2枚は勝ったときに効果が発動します。</p><span className="christmas-gift__tag">同名カードを合成するとHP40回復に！</span></article>
+          </div>
+          <section className="panel christmas-fusion-guide" aria-labelledby="christmas-fusion-title"><p className="eyebrow">CHRISTMAS CARD FUSION</p><h2 id="christmas-fusion-title">重複したイベントカードは合成できる！</h2><p>育てるカードに、同名カード1枚を素材として使います。<b>素材はなくなり、合成は育てるカード1枚につき1回まで。</b>Gはかかりません。合成後もイベント終了後も、そのカードを使い続けられます。</p><div className="christmas-fusion-table"><div><strong>サンタアッパー</strong><span>筋トレ12回分を加算</span><small>通常の筋トレと合わせて上限＋20</small></div><div><strong>スノーブレード</strong><span>40 → 45ダメージ</span><small>効果無効の性能はそのまま</small></div><div><strong>聖夜のプレゼント</strong><span>HP35 → HP40回復</span><small>次の10軽減はそのまま</small></div></div><aside className="christmas-fusion-tip"><b>サンタアッパーは、先に8回筋トレしてから合成がおすすめ！</b><p>12回分を余さず使って、上限＋20・50ダメージに到達できます。合成前に、実際に増える回数と上限で反映されない回数を確認できます。</p></aside><p>「デッキ・図鑑」→「イベント合成」で強化できます。素材に装着したフレームは所持したまま外れ、素材の有償筋トレ代は返ってきます。</p><a className="button button--ghost" href="#/collection?tab=fusion">イベントカードを合成する →</a></section>
         </section>
 
         <section className="panel christmas-pack-feature" id="christmas-pack">
           <div className="christmas-pack-feature__art"><img src={packArtUrl('christmas')} alt="赤と緑、雪の結晶とリボンをあしらったクリスマス限定パック" /></div>
-          <div><p className="eyebrow">CHRISTMAS LIMITED PACK</p><h2>クリスマス限定パック</h2><p>サンタアッパーが登場する、冬だけの特別なパック。<br />赤と緑に輝く包みから、あなたの1枚を見つけよう。</p><dl className="christmas-pack-facts"><div><dt>1パック</dt><dd>{event.packPrice.toLocaleString()} G</dd></div><div><dt>カード枚数</dt><dd>{event.packSize} 枚入り</dd></div></dl>{active && !preview ? <a className="button button--primary" href="#/shop?tab=pack">ショップで限定パックを見る →</a> : <p className="christmas-pack-feature__availability">{preview ? '公開後、開催期間中にショップで購入できます。' : Date.now() < Date.parse(event.startAt) ? '開催期間になるとショップで購入できます。' : 'このパックの販売期間は終了しました。'}</p>}</div>
+          <div><p className="eyebrow">CHRISTMAS LIMITED PACK</p><h2>クリスマス限定パック</h2><p>サンタアッパー・スノーブレード・聖夜のプレゼントが登場！<br />赤と緑に輝く包みから、あなたの1枚を見つけよう。</p><div className="christmas-pack-guarantee"><b>累計3パック目に、サンタアッパー1枚確定！</b><p>イベント期間中、1人1回。3パック目の1枠が確定になり、残りは通常抽選です。先に当たっていても確定枠は受け取れます。重複したカードは合成にも使えます。</p>{!preview && !guest && <small>{(event.purchases ?? 0) >= 3 ? '3パック購入特典は受け取り済みです。' : `購入済み ${event.purchases ?? 0}／3パック · あと${3-(event.purchases ?? 0)}パックで確定！`}</small>}</div><dl className="christmas-pack-facts"><div><dt>1パック</dt><dd>{event.packPrice.toLocaleString()} G</dd></div><div><dt>カード枚数</dt><dd>{event.packSize} 枚入り</dd></div></dl>{active && !preview ? <a className="button button--primary" href="#/shop?tab=pack">ショップで限定パックを見る →</a> : <p className="christmas-pack-feature__availability">{preview ? '公開後、開催期間中にショップで購入できます。' : Date.now() < Date.parse(event.startAt) ? '開催期間になるとショップで購入できます。' : 'このパックの販売期間は終了しました。'}</p>}</div>
         </section>
 
         <section className="christmas-santa panel" id="christmas-santa">

@@ -21,12 +21,12 @@ export interface Profile {
   pityCounter: number;
 }
 
-export interface OwnedCard { frameId?: string; ownedId: string; cardId: string; trainLevel: number; trainingSpent?: number | null; source?: string }
+export interface OwnedCard { fusionUsed?: boolean; frameId?: string; ownedId: string; cardId: string; trainLevel: number; trainingSpent?: number | null; source?: string }
 export interface CardMaster { cardId: string; name: string; type: string; rarity: string; image: string; text: string; effects: { type: string; amount?: number }[]; trainingMultiplier: number; trainingBonus: number; shopPrice: number | null; inPack: boolean; active: boolean }
 export interface PackMaster { eventId?: string; packId: string; name: string; price: number; cardsPerPack: number; rarityRates: Record<string, number>; cardPool: string[]; pityCount: number; imageKey?: string }
 export interface PlayerFrame { frameId: string; acquiredAt: string; equippedOwnedId: string; noticeSeen: boolean }
 export interface ChristmasConfig { eventId: string; title: string; startAt: string; endAt: string; published: boolean; knowledgeTestId: string; reflectionTestId: string; cpuWins: number; onlineWins: number; cpuLife: number; cpuTraining: number; cpuCards: string[]; packPrice: number; packSize: number; rarityRates: Record<string, number>; cardPool: string[] }
-export interface ChristmasEvent extends ChristmasConfig { active: boolean; preview: boolean; progress: { knowledgeDone: boolean; reflectionDone: boolean; cpuWins: number; onlineWins: number; frameAwarded: boolean } }
+export interface ChristmasEvent extends ChristmasConfig { purchases?: number; active: boolean; preview: boolean; progress: { knowledgeDone: boolean; reflectionDone: boolean; cpuWins: number; onlineWins: number; frameAwarded: boolean } }
 export interface PublicShopConfig {
   christmas?: ChristmasEvent | null;
   cards: { cardId: string; shopPrice: number | null; active: boolean; inPack: boolean }[];
@@ -38,6 +38,9 @@ export interface BattleDeckConfig { deckId: string; name: string; cardIds: strin
 export interface MissionState { missionId: string; period: string; condition: string; targetCount: number; reward: number; label: string; progress: number; completed: boolean }
 export interface TrainingPolicyNotice { version: string; bonus: number; refund: number; changes: { cardId: string; name: string; from: number; to: number; refund: number }[] }
 export interface EconomyState {
+  christmasPurchases?: number;
+  fused?: { ownedId: string; added: number; refund: number };
+  guaranteedSanta?: boolean;
   frames?: PlayerFrame[];
   christmas?: ChristmasEvent | null;
   gPoint: number;
@@ -56,6 +59,7 @@ export interface EconomyState {
 }
 
 export interface BootstrapData {
+  christmasPurchases?: number;
   frames?: PlayerFrame[];
   christmas?: ChristmasEvent | null;
   profile: Profile;
