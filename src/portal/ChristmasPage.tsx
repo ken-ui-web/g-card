@@ -8,6 +8,7 @@ import { callApi, isGuest, savedSession, type ChristmasEvent } from './api';
 import { packArtUrl } from './packArt';
 import './christmas.css';
 import './ChristmasFestival.css';
+import './ChristmasBanner.css';
 
 const ChristmasFusionGuide = lazy(() => import('./ChristmasFusionGuide').then(module => ({ default: module.ChristmasFusionGuide })));
 
@@ -16,7 +17,12 @@ export const eventDate = (value: string) => value ? new Date(value).toLocaleStri
 
 export function ChristmasBanner({ event }: { event?: ChristmasEvent | null }) {
   if (!event?.published) return null;
-  return <a className="christmas-banner panel" href="#/christmas"><span aria-hidden="true">❄</span><div><small>{christmasActive(event) ? '開催中' : Date.now() < Date.parse(event.startAt) ? 'まもなく開催' : 'イベント終了'}</small><strong>{event.title}</strong><p>サンタに挑戦。4つのミッションで白銀のフレームを手に入れよう。</p></div><b>イベントを見る →</b></a>;
+  return <a className="christmas-banner christmas-banner--art panel" href="#/christmas">
+    <img className="christmas-banner__background" src={`${import.meta.env.BASE_URL}images/ui/christmas-event-banner.webp`} alt="" width={2160} height={720} loading="lazy" decoding="async" />
+    <img className="christmas-banner__santa" src={`${import.meta.env.BASE_URL}images/cpu/santa.webp`} alt="" loading="lazy" decoding="async" />
+    <span className="christmas-banner__items" aria-hidden="true"><img src={packArtUrl('christmas')} alt="" loading="lazy" decoding="async" /><img src={`${import.meta.env.BASE_URL}images/frames/snow-silver.webp`} alt="" loading="lazy" decoding="async" /></span>
+    <div className="christmas-banner__copy"><small>{christmasActive(event) ? '開催中' : Date.now() < Date.parse(event.startAt) ? 'まもなく開催' : 'イベント終了'}</small><strong>{event.title.split(/(クリスマス|イベント)/).map((word,i) => <span className={word === 'クリスマス' || word === 'イベント' ? 'christmas-banner__title-word' : undefined} key={i}>{word}</span>)}</strong><p>サンタに挑戦。4つのミッションで<br />白銀のフレームを手に入れよう。</p><b className="christmas-banner__cta">イベントを見る <span aria-hidden="true">→</span></b></div>
+  </a>;
 }
 
 function ChristmasAtmosphere() {
