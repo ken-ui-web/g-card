@@ -1,0 +1,54 @@
+.christmas-fusion-guide h2{margin:8px 0 12px;font-size:clamp(25px,3vw,34px);line-height:1.5}
+.fusion-guide-mobile-break{display:none}
+.fusion-guide-intro{margin:0;color:#dce9e6}
+.fusion-guide-rules{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:18px 0 26px}
+.fusion-guide-rules li{border:1px solid #c1d9e566;border-radius:999px;padding:6px 13px;font-size:12px;color:#ecf7ef;background:#ffffff09}
+.fusion-guide-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fusion-guide-tabs button{display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;color:#e4f1f5;border:1px solid #77999d;background:#081f2bcc;border-radius:14px;font:inherit;font-size:14px;font-weight:800;cursor:pointer;min-width:0}
+.fusion-guide-tabs button[aria-selected=true]{color:#132839;background:#edf7f6;border-color:#fff;box-shadow:0 0 20px #c4e5e326}
+.fusion-guide-tabs button:hover:not([aria-selected=true]){background:#24434f}
+.fusion-guide-tabs img{display:block;width:34px;height:45px;object-fit:cover;border-radius:4px;flex:none}
+.fusion-guide-tabs span{overflow-wrap:anywhere}
+.fusion-guide-example{margin-top:16px;padding:22px;border:1px solid #b8d9e26b;border-radius:20px;background:linear-gradient(135deg,#0b202ee8,#193b42df)}
+.fusion-guide-example-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.fusion-guide-example-heading h3{margin:0;font-size:18px}
+.fusion-guide-example-heading>span{color:#ffe6a8;font-size:14px;font-weight:800}
+.fusion-guide-example-note{font-size:12px!important;color:#c8dfdf;margin:8px 0 0!important}
+.fusion-guide-recipe{display:grid;grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr) 42px minmax(0,1.12fr);align-items:center;gap:12px;margin:24px auto 18px;max-width:940px}
+.fusion-guide-card{margin:0;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;align-self:stretch;padding:15px 8px;border:1px solid #a9c7d239;border-radius:16px;background:#05192355}
+.fusion-guide-card figcaption{display:flex;flex-direction:column;gap:5px;margin-bottom:16px;min-height:46px;justify-content:center}
+.fusion-guide-card figcaption small{color:#bcdbdf;font-size:11px}
+.fusion-guide-card figcaption strong{font-size:14px;color:#f7fbf4}
+.fusion-guide-card>.card{margin:auto}
+.fusion-guide-card p{margin:15px 0 5px!important;color:#f0f7f3;font-size:18px;font-weight:900}
+.fusion-guide-card>small{color:#c3d8df;font-size:11px;min-height:2.8em;line-height:1.5}
+.fusion-guide-card .fusion-guide-consumed{color:#f5bfae}
+.fusion-guide-card--result{border-color:#d9eef0aa;background:radial-gradient(ellipse at 50% 35%,#bdeaf52b,transparent 70%),#42606544;box-shadow:0 0 25px #c8ecf20d}
+.fusion-guide-card--result p{color:#ffe3a4;font-size:22px}
+.fusion-guide-card--result figcaption small{color:#ffe3a4}
+.fusion-guide-symbol{color:#c8e4e9;font-size:27px;font-weight:900;text-align:center}
+.fusion-guide-symbol--arrow{font-size:35px;color:#f4d7a0}
+.fusion-guide-retained{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;text-align:center;margin:0!important;padding-top:16px;border-top:1px solid #c4e3df33;font-size:13px;color:#c9e3e1}
+.fusion-guide-retained b{color:#fff3cf}
+.fusion-guide-santa-tip{padding:22px;margin-top:22px;border:1px solid #d6bf8f88;border-radius:18px;background:#f5dfae0c}
+.fusion-guide-santa-tip h3{margin:0 0 18px;font-size:17px;color:#ffedc5}
+.fusion-guide-santa-tip ol{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.fusion-guide-santa-tip li{display:flex;align-items:flex-start;gap:10px}
+.fusion-guide-santa-tip li>span{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid #dcc691;border-radius:50%;color:#ffe6b2;font-weight:900;font-size:13px}
+.fusion-guide-santa-tip li strong{display:block;font-size:14px;line-height:1.6;color:#fff4da}
+.fusion-guide-santa-tip li small{display:block;font-size:11px;line-height:1.7;color:#cce0df;margin-top:4px}
+.fusion-guide-santa-tip>p{font-size:12px!important;color:#e7d8b4;margin:18px 0 0!important}
+.fusion-guide-start{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:24px 0}
+.fusion-guide-start h3{margin:0 0 6px;font-size:17px}
+.fusion-guide-start p{font-size:12px!important;margin:0!important;color:#d2e3e0}
+.fusion-guide-start .button{font-size:14px;flex:none}
+.fusion-guide-details{border-top:1px solid #bbd8dc44;padding-top:17px;font-size:12px;color:#bfd7d9}
+.fusion-guide-details summary{cursor:pointer;font-weight:800;color:#e4efea;padding:4px 0}
+.fusion-guide-details ul{padding-left:1.5em;margin-bottom:0;line-height:1.9}
+.fusion-guide-details li{margin:10px 0}
+@media(max-width:850px){.fusion-guide-recipe{gap:8px;grid-template-columns:minmax(0,1fr) 23px minmax(0,1fr) 28px minmax(0,1.12fr)}.fusion-guide-example{padding:18px 12px}.fusion-guide-card{padding:12px 7px}.fusion-guide-card figcaption strong{font-size:12px}.fusion-guide-card p{font-size:15px}.fusion-guide-card--result p{font-size:18px}.fusion-guide-tabs button{padding:10px 8px;font-size:12px}.fusion-guide-start{align-items:flex-start;flex-direction:column}}
+@media(max-width:600px){.fusion-guide-mobile-break{display:block}.fusion-guide-tabs{gap:7px}.fusion-guide-tabs button{flex-direction:column;gap:7px;padding:10px 5px;font-size:11px;line-height:1.45}.fusion-guide-tabs span{min-height:2.9em;display:flex;align-items:center;justify-content:center}.fusion-guide-tabs img{width:31px;height:41px}.fusion-guide-rules{margin-bottom:20px;gap:6px}.fusion-guide-rules li{font-size:10px;padding:5px 9px}.fusion-guide-example-heading h3{font-size:15px}.fusion-guide-example-heading>span{font-size:12px}.fusion-guide-recipe{grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr);gap:9px;margin-top:18px}.fusion-guide-card{padding:12px 8px}.fusion-guide-card>.card{max-width:125px}.fusion-guide-card figcaption{min-height:40px;margin-bottom:10px}.fusion-guide-card figcaption strong{font-size:12px}.fusion-guide-card p{font-size:15px}.fusion-guide-card>small{font-size:10px}.fusion-guide-symbol{font-size:24px}.fusion-guide-symbol--arrow{grid-column:1/-1;transform:rotate(90deg);height:26px;line-height:26px;font-size:30px}.fusion-guide-card--result{grid-column:1/-1;justify-self:center;width:100%;max-width:300px;padding:16px;display:grid;grid-template-columns:minmax(75px,.85fr) minmax(0,1fr);gap:4px 14px;text-align:left;align-items:center}.fusion-guide-card--result>.card{grid-column:1;grid-row:1/5;max-width:110px}.fusion-guide-card--result figcaption{grid-column:2;min-height:0;margin:0;gap:5px}.fusion-guide-card--result p{grid-column:2;font-size:clamp(16px,5vw,20px);margin:7px 0 0!important;white-space:nowrap}.fusion-guide-card--result>small{grid-column:2;min-height:0}.fusion-guide-retained{font-size:12px;gap:6px}.fusion-guide-santa-tip{padding:18px 15px}.fusion-guide-santa-tip h3{font-size:16px}.fusion-guide-santa-tip ol{grid-template-columns:1fr;gap:15px}.fusion-guide-santa-tip li small{margin-top:1px;font-size:12px}.fusion-guide-start .button{width:100%;font-size:13px}.fusion-guide-start p{line-height:1.8}}
+
+.fusion-guide-tabs .fusion-guide-tab-name{display:flex;flex-wrap:wrap;justify-content:center;align-content:center}
+.fusion-guide-tabs .fusion-guide-tab-word{display:inline-block;white-space:nowrap;min-height:0}
+@media(max-width:600px){.fusion-guide-card:not(.fusion-guide-card--result) p{font-size:clamp(12px,3.85vw,15px)}.fusion-guide-card:not(.fusion-guide-card--material)>p{white-space:nowrap}}

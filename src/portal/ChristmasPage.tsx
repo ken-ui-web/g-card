@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Card } from '../components/Card';
 import { BrandIdentity } from '../components/BrandIdentity';
 import { LoadingState } from '../components/LoadingState';
@@ -8,6 +8,8 @@ import { callApi, isGuest, savedSession, type ChristmasEvent } from './api';
 import { packArtUrl } from './packArt';
 import './christmas.css';
 import './ChristmasFestival.css';
+
+const ChristmasFusionGuide = lazy(() => import('./ChristmasFusionGuide').then(module => ({ default: module.ChristmasFusionGuide })));
 
 export const christmasActive = (event?: ChristmasEvent | null) => !!event && (event.preview || event.published && Date.parse(event.startAt) <= Date.now() && Date.now() <= Date.parse(event.endAt));
 export const eventDate = (value: string) => value ? new Date(value).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit' }) : '未設定';
@@ -100,7 +102,7 @@ export function ChristmasPage() {
             <article className="panel christmas-gift christmas-gift--silver"><p className="eyebrow">クリスマス限定SR · チョキ</p><h2>スノーブレード</h2><Card card={getCard('C018')} width={220} /><p><b>40ダメージ。相手の残りカード1枚の効果を無効にします。</b></p><p>氷の刃で攻撃し、相手のカードを凍結。凍ったカードもじゃんけんには参加しますが、効果は発動しません。</p><span className="christmas-gift__tag">同名カードを合成すると45ダメージに！</span></article>
             <article className="panel christmas-gift christmas-gift--santa"><p className="eyebrow">クリスマス限定SR · パー</p><h2>聖夜のプレゼント</h2><Card card={getCard('P019')} width={220} /><p><b>HPを35回復。次に受けるダメージを10軽減します。</b></p><p>回復と守りを届ける特別な贈り物。通常の回復は最大HPまでです。SR2枚は勝ったときに効果が発動します。</p><span className="christmas-gift__tag">同名カードを合成するとHP40回復に！</span></article>
           </div>
-          <section className="panel christmas-fusion-guide" aria-labelledby="christmas-fusion-title"><p className="eyebrow">CHRISTMAS CARD FUSION</p><h2 id="christmas-fusion-title">重複したイベントカードは合成できる！</h2><p>育てるカードに、同名カード1枚を素材として使います。<b>素材はなくなり、合成は育てるカード1枚につき1回まで。</b>Gはかかりません。合成後もイベント終了後も、そのカードを使い続けられます。</p><div className="christmas-fusion-table"><div><strong>サンタアッパー</strong><span>筋トレ12回分を加算</span><small>通常の筋トレと合わせて上限＋20</small></div><div><strong>スノーブレード</strong><span>40 → 45ダメージ</span><small>効果無効の性能はそのまま</small></div><div><strong>聖夜のプレゼント</strong><span>HP35 → HP40回復</span><small>次の10軽減はそのまま</small></div></div><aside className="christmas-fusion-tip"><b>サンタアッパーは、先に8回筋トレしてから合成がおすすめ！</b><p>12回分を余さず使って、上限＋20・50ダメージに到達できます。合成前に、実際に増える回数と上限で反映されない回数を確認できます。</p></aside><p>「デッキ・図鑑」→「イベント合成」で強化できます。素材に装着したフレームは所持したまま外れ、素材の有償筋トレ代は返ってきます。</p><a className="button button--ghost" href="#/collection?tab=fusion">イベントカードを合成する →</a></section>
+          <Suspense fallback={<LoadingState text="合成の説明を準備中" />}><ChristmasFusionGuide /></Suspense>
         </section>
 
         <section className="panel christmas-pack-feature" id="christmas-pack">
