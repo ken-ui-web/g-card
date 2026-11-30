@@ -425,7 +425,9 @@ const ranking = call('gcGetRanking_', studentToken);
 assert.equal(ranking.sample[0].wins, 1);
 assert.equal(ranking.sample[0].nickname, '学習者', 'ランキングでは名簿の氏名を表示する');
 assert.equal(JSON.stringify(ranking).includes(student), false, 'ランキングに学校メールを返さない');
-const previousMonthDay = new Date(Date.parse(ranking.monthStart + 'T00:00:00Z') - 86400000).toISOString();
+// A previous month's last day can still belong to this week at a month boundary.
+// Put this historical fixture outside both periods, regardless of today's date.
+const previousMonthDay = new Date(Math.min(Date.parse(ranking.monthStart + 'T00:00:00Z'), Date.parse(ranking.weekStart + 'T00:00:00Z')) - 86400000).toISOString();
 sheets.get('BattleLog').appendRow([id(), student, 'online', 'sample', '', 'win', '', 0, previousMonthDay]);
 sheets.get('BattleLog').appendRow([id(), student, 'online', 'owned', '', 'win', '', 0, today + 'T12:00:00Z']);
 const expandedRanking = call('gcGetRanking_', studentToken);

@@ -13,6 +13,7 @@ import { AdminWorkspace } from './AdminWorkspace';
 import { LearningPages } from './LearningPages';
 import { ChristmasBanner, christmasActive } from './ChristmasPage';
 import { HomeRewards } from './HomeRewards';
+import { requestSchoolPermission } from './schoolPermission';
 
 const ChristmasLoginTeaser = lazy(() => import('./ChristmasAnnouncement').then(module => ({ default: module.ChristmasLoginTeaser })));
 const HomeAnnouncement = lazy(() => import('./ChristmasAnnouncement').then(module => ({ default: module.HomeAnnouncement })));
@@ -96,6 +97,7 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyError, setPolicyError] = useState('');
   const pendingLoginRewards = useRef<BootstrapData | null>(null);
+  const loginAttempt = useRef(false);
   const handleLoginRewards = (data: BootstrapData) => {
     if (data.trainingPolicyNotice) {
       if (data.loginBonus.awarded) pendingLoginRewards.current = data;
@@ -183,20 +185,26 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
   }, [session, page]);
 
   const onCredential = useCallback(async (credential: string) => {
-    setBusy(true); setError('');
+    if (loginAttempt.current) return;
+    loginAttempt.current = true;
     try {
+      if (!await requestSchoolPermission()) return;
+      setBusy(true); setError('');
       const result = await callApi<LoginResult>('login', null, { idToken: credential });
       clearBootstrapCache(); setBootstrap(null);
       saveSession(result.session);
       setSession(result.session);
       setNeedsNickname(false);
     } catch (failure) { setError((failure as Error).message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); loginAttempt.current = false; }
   }, []);
 
-  const onGuest = () => {
-    try { createGuest(); setGuestShopConfig(null); clearBootstrapCache(); setBootstrap(null); saveSession(guestSession); setError(''); setSession(guestSession); }
+  const onGuest = async () => {
+    if (loginAttempt.current) return;
+    loginAttempt.current = true;
+    try { if (!await requestSchoolPermission()) return; createGuest(); setGuestShopConfig(null); clearBootstrapCache(); setBootstrap(null); saveSession(guestSession); setError(''); setSession(guestSession); }
     catch { setError('この端末では保存できません。ブラウザーの保存設定を確認してください。'); }
+    finally { loginAttempt.current = false; }
   };
 
   const submitNickname = async (event: React.FormEvent) => {
