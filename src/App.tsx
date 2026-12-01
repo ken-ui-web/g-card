@@ -18,9 +18,10 @@ import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, sho
 import { chooseCpuCard, chooseCpuDeck, chooseCpuTarget, nextRandom, toCpuView, type CpuLevel } from './game/cpu';
 import { defaultSettings, loadSettings, saveSettings, type TuningSettings } from './game/settings';
 import { Portal } from './portal/Portal';
-import { callApi, isGuest, portalConfigured, savedSession, type BattleDeckConfig, type BootstrapData, type EconomyState } from './portal/api';
-import { loadBattleConfig } from './portal/battleConfig';
-import { addCpuMatch, cpuStats, emptyCpuRecent, loadCpuRecent, type CpuRecent, type CpuResult } from './portal/cpuRecent';
+import { callApi, isGuest, portalConfigured, savedSession, type BattleDeckConfig, type BootstrapData, type EconomyUpdate } from './portal/api';
+import { loadBattleMenu } from './portal/battleMenu';
+import { saveBattleDeck } from './portal/battleDeck';
+import { addCpuMatch, cpuStats, emptyCpuRecent, type CpuRecent, type CpuResult } from './portal/cpuRecent';
 import { isBootstrapFresh, mergeEconomy, patchBootstrapCache, readBootstrapCache, requestBootstrap, writeBootstrapCache } from './portal/bootstrapCache';
 import './styles.css';
 
@@ -150,10 +151,11 @@ function App() {
   const [ownedSlots, setOwnedSlots] = useState<DeckSlots>(() => toDeckSlots([]));
   const selectedDeckIds = selectedFromSlots(sampleSlots);
   const ownedSelection = selectedFromSlots(ownedSlots);
-  const [reward, setReward] = useState<EconomyState | null>(null);
+  const [reward, setReward] = useState<EconomyUpdate | null>(null);
   const [rewardError, setRewardError] = useState('');
   const [deckError, setDeckError] = useState('');
   const [starting, setStarting] = useState(false);
+  const verifiedDeck = useRef<{ session: string; ids: string[] } | null>(null);
   const { markerRef: deckDockMarker, visible: deckDockVisible } = useScrolledPast(screen === 'deck');
   const battleId = useRef('');
   const reportingId = useRef('');
@@ -212,18 +214,18 @@ function App() {
     setCpuRecent(emptyCpuRecent());
     setCpuRecentLoading(true);
     setCpuRecentError(false);
-    void loadCpuRecent(session).then((recent) => { if (!cancelled) setCpuRecent(recent); })
-      .catch(() => { if (!cancelled) setCpuRecentError(true); })
-      .finally(() => { if (!cancelled) setCpuRecentLoading(false); });
-    void loadBattleConfig(session).then((decks) => {
+    void loadBattleMenu(session).then(({ decks, recent, lastDeck }) => {
       if (cancelled) return;
+      verifiedDeck.current = lastDeck ? { session, ids: lastDeck } : null;
+      setCpuRecent(recent);
       setLiveBattleConfig(decks);
       const samplePool = decks.find((deck) => deck.deckId === 'sample')!.cardIds;
       setSampleSlots((slots) => {
         const valid = selectedFromSlots(validDeckSlots(slots, samplePool));
         return toDeckSlots(valid.length === 4 ? valid : samplePool.slice(0, 4));
       });
-    }).catch((error: Error) => { if (!cancelled) setBattleConfigError(error.message); });
+    }).catch((error: Error) => { if (!cancelled) { setBattleConfigError(error.message); setCpuRecentError(true); } })
+      .finally(() => { if (!cancelled) setCpuRecentLoading(false); });
     return () => { cancelled = true; };
   }, [hash, configReload]);
   useEffect(() => {
@@ -289,9 +291,13 @@ function App() {
       if (!session) { setDeckError('学校アカウントでログインしてください'); return; }
       setStarting(true); setDeckError('');
       try {
-        const saved = await callApi<EconomyState>('saveDeck', session, { ownedIds: ownedSelection });
-        setAccount((current) => current ? mergeEconomy(current, saved) : current);
-        if (!isGuest(session)) patchBootstrapCache(session, (current) => mergeEconomy(current, saved));
+        const verified = verifiedDeck.current?.session === session ? verifiedDeck.current : null;
+        const saved = await saveBattleDeck(session, ownedSelection, verified?.ids ?? account!.lastDeck, Boolean(verified) || isGuest(session) || isBootstrapFresh(readBootstrapCache(session)));
+        if (saved) {
+          verifiedDeck.current = { session, ids: saved.lastDeck };
+          setAccount((current) => current ? mergeEconomy(current, saved) : current);
+          if (!isGuest(session)) patchBootstrapCache(session, (current) => mergeEconomy(current, saved));
+        }
       }
       catch (error) { setDeckError((error as Error).message); setStarting(false); return; }
       setStarting(false);
@@ -343,8 +349,8 @@ function App() {
     reportingId.current = completedBattleId;
     setRewardError('');
     try {
-      const result = await callApi<EconomyState>('reportBattle', session, {
-        battleId: completedBattleId, mode: 'cpu', deckMode: santa ? 'owned' : deckMode, cpuLevel: santa ? 4 : completedLevel, ...(santa ? { eventId: 'christmas-2026' } : {}),
+      const result = await callApi<EconomyUpdate>('reportBattle', session, {
+        battleId: completedBattleId, compactResult: true, mode: 'cpu', deckMode: santa ? 'owned' : deckMode, cpuLevel: santa ? 4 : completedLevel, ...(santa ? { eventId: 'christmas-2026' } : {}),
         result: completedResult,
       });
       setReward(result);
@@ -534,7 +540,7 @@ function App() {
             const damage = item ? configuredDamage(item.card, settings) : null;
             return <div className={`battle-deck-slot${item?.card.rarity === 'SSR' ? ' deck-card--ssr' : ''}${!item ? ' battle-deck-slot--empty' : ''}`} key={index}>
               <small>{index + 1}枚目</small>
-              {item ? <><Card frameId={item.frameId} card={item.card} trainLevel={item.trainLevel} damage={damage === null ? null : damage + item.trainLevel * item.card.trainingMultiplier} width={100} /><strong>{item.card.name}</strong><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
+              {item ? <><Card preview frameId={item.frameId} card={item.card} trainLevel={item.trainLevel} damage={damage === null ? null : damage + item.trainLevel * item.card.trainingMultiplier} width={100} /><strong>{item.card.name}</strong><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
             </div>;
           })}
         </div>
@@ -549,7 +555,7 @@ function App() {
           const damage = configuredDamage(card, settings);
           const disabled = activeSelection.length === 4 || card.rarity === 'SSR' && ssrCount(activeSelection.map((id) => deckOptionById.get(id)?.card.cardId || '')) >= 1;
           return <button type="button" className={`deck-card ${card.rarity === 'SSR' ? 'deck-card--ssr' : ''}`} key={item.id} disabled={disabled} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>
-            <Card frameId={item.frameId} card={card} damage={damage === null ? null : damage + item.trainLevel * card.trainingMultiplier} />
+            <Card preview frameId={item.frameId} card={card} damage={damage === null ? null : damage + item.trainLevel * card.trainingMultiplier} />
             <strong>{card.name}{usingOwnedDeck && card.type === 'rock' ? ` · 筋トレ +${item.trainLevel}` : ''}</strong>
             <span>{card.rarity} · {typeLabels[card.type]} · {usingOwnedDeck ? card.text : cardText(card, settings)}</span>
             <small>{disabled ? '入れるには選択中のカードを外す' : 'このカードを入れる'}</small>

@@ -1,10 +1,12 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { frames, isFrameId } from '../data/frames';
 import './FramedArt.css';
+import { useVisibleEffects } from './useVisibleEffects';
 
 export function FramedArt({ frameId, children }: { frameId?: string; children: ReactNode }) {
   const snowRef = useRef<HTMLSpanElement>(null);
   const framed = isFrameId(frameId);
+  const effectsRef = useVisibleEffects<HTMLSpanElement>(framed);
   useEffect(() => {
     const snow = snowRef.current;
     if (!snow || !framed) return;
@@ -16,7 +18,7 @@ export function FramedArt({ frameId, children }: { frameId?: string; children: R
     return () => observer.disconnect();
   }, [framed]);
   if (!framed) return <>{children}</>;
-  return <span className="framed-art" aria-label="白銀のクリスマスフレーム装着">
+  return <span ref={effectsRef} className="framed-art" aria-label="白銀のクリスマスフレーム装着">
     <span className="framed-art__inner">{children}</span>
     <img className="framed-art__border" src={`${import.meta.env.BASE_URL}images/frames/${frames[frameId].image}`} alt="" draggable={false} />
     <span className="framed-art__snow" ref={snowRef} aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i className={i % 3 === 0 ? 'frame-flake frame-flake--crystal' : 'frame-flake'} key={i} style={{ '--flake-x': `${5 + i * 29 % 91}%`, '--flake-drift': `${(i % 2 ? 1 : -1) * (10 + i % 5 * 4)}px`, '--flake-duration': `${3.2 + i % 5 * .35}s`, '--flake-delay': `${-i * .57}s` } as CSSProperties}>{i % 3 === 0 ? '❄︎' : ''}</i>)}</span>

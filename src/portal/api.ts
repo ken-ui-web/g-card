@@ -58,6 +58,10 @@ export interface EconomyState {
   completedMissions?: { label: string; reward: number }[];
 }
 
+// Battle rewards change points/missions, not inventory. Older GAS versions may
+// still return the full inventory; accept both during deployment and retries.
+export type EconomyUpdate = Omit<EconomyState, 'ownedCards'> & { ownedCards?: OwnedCard[] };
+
 export interface BootstrapData {
   christmasPurchases?: number;
   frames?: PlayerFrame[];
@@ -148,8 +152,8 @@ export async function callApi<T>(action: string, session: string | null, payload
       if (action === 'login') {
         const login = result.data as { session?: string; playLimit?: PlayLimit | null };
         if (login.session) updatePlayLimit(login.session, login.playLimit ?? null);
-      } else if ((action === 'bootstrap' || action === 'getPlayLimit') && session && savedSession() === session) {
-        const limit = action === 'bootstrap' ? (result.data as BootstrapData).playLimit ?? null : result.data as PlayLimit | null;
+      } else if ((action === 'bootstrap' || action === 'getBattleMenu' || action === 'getPlayLimit') && session && savedSession() === session) {
+        const limit = action === 'getPlayLimit' ? result.data as PlayLimit | null : (result.data as BootstrapData).playLimit ?? null;
         updatePlayLimit(session, limit);
       }
       const frames = (result.data as { frames?: PlayerFrame[] }).frames;

@@ -16,7 +16,7 @@ const storageKey = 'g-card-play-limit-v1';
 const checkedKey = 'g-card-play-limit-checked-v1';
 export const playLimitEvent = 'g-card-play-limit-changed';
 let memoryLimit: SavedPlayLimit | null = null;
-let memoryChecked: { sessionTag: string; dateKey: string } | null = null;
+let memoryChecked: { sessionTag: string; dateKey: string; checkedAt?: number } | null = null;
 
 function sessionTag(session: string): string {
   let hash = 2166136261;
@@ -48,6 +48,12 @@ export function hasPlayTimeCheck(session: string | null): boolean {
   } catch { return false; }
 }
 
+export function hasRecentPlayTimeCheck(session: string, now = Date.now()): boolean {
+  const checked = memoryChecked;
+  return Boolean(checked?.sessionTag === sessionTag(session) && checked.dateKey === japanDay(now) &&
+    checked.checkedAt !== undefined && now >= checked.checkedAt && now - checked.checkedAt < 30_000);
+}
+
 export function readPlayLimit(session: string | null): SavedPlayLimit | null {
   if (!session || session === 'guest:local') return null;
   if (memoryLimit?.sessionTag === sessionTag(session) && memoryLimit.dateKey === japanDay()) return memoryLimit;
@@ -58,7 +64,7 @@ export function readPlayLimit(session: string | null): SavedPlayLimit | null {
 }
 
 export function updatePlayLimit(session: string, limit: PlayLimit | null): void {
-  memoryChecked = { sessionTag: sessionTag(session), dateKey: limit?.dateKey ?? japanDay() };
+  memoryChecked = { sessionTag: sessionTag(session), dateKey: limit?.dateKey ?? japanDay(), checkedAt: Date.now() };
   try { localStorage.setItem(checkedKey, JSON.stringify(memoryChecked)); }
   catch { /* The server remains authoritative. */ }
   if (!limit) { publish(null); return; }

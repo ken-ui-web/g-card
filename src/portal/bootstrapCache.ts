@@ -1,4 +1,4 @@
-import { callApi, type BootstrapData, type EconomyState } from './api';
+import { callApi, type BootstrapData, type EconomyUpdate } from './api';
 
 const storageKey = 'g-card-bootstrap-v1';
 const buildVersion = import.meta.env.VITE_BUILD_VERSION || 'development';
@@ -14,6 +14,10 @@ export interface BootstrapSnapshot {
 
 let memory: BootstrapSnapshot | null = null;
 const pending = new Map<string, Promise<BootstrapData>>();
+
+export function pendingBootstrap(session: string): Promise<BootstrapData> | undefined {
+  return pending.get(sessionTag(session));
+}
 
 // The session is already saved by api.ts. Store only a fingerprint beside the snapshot.
 function sessionTag(session: string): string {
@@ -86,13 +90,13 @@ export function clearBootstrapCache(): void {
   try { localStorage.removeItem(storageKey); } catch { /* No persistent cache to remove. */ }
 }
 
-export function mergeEconomy(data: BootstrapData, state: EconomyState): BootstrapData {
+export function mergeEconomy(data: BootstrapData, state: EconomyUpdate): BootstrapData {
   return {
     ...data,
     frames: state.frames ?? data.frames,
     christmas: state.christmas === undefined ? data.christmas : state.christmas,
     profile: { ...data.profile, gPoint: state.gPoint, maxLife: state.maxLife, runCount: state.runCount, pityCounter: state.pityCounter },
     christmasPurchases: state.christmasPurchases ?? data.christmasPurchases,
-    ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily,
+    ownedCards: state.ownedCards ?? data.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily,
   };
 }

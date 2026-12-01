@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearBootstrapCache, isBootstrapFresh, patchBootstrapCache, readBootstrapCache, writeBootstrapCache } from './bootstrapCache';
+import { clearBootstrapCache, isBootstrapFresh, mergeEconomy, patchBootstrapCache, readBootstrapCache, writeBootstrapCache } from './bootstrapCache';
 import type { BootstrapData } from './api';
 
 const session = 'school-session-a';
@@ -12,6 +12,13 @@ beforeEach(() => {
 });
 
 describe('bootstrap cache', () => {
+  it('keeps owned cards when a battle reward contains only changed economy data', () => {
+    const ownedCards = [{ ownedId: 'kept', cardId: 'G001', trainLevel: 8 }];
+    const current = { ...data, ownedCards };
+    const update = { gPoint: 120, maxLife: 100, runCount: 0, pityCounter: 0, lastDeck: [], missions: [], daily: { cpuRewards: 1, packsBought: 0 } };
+    expect(mergeEconomy(current, update).ownedCards).toBe(ownedCards);
+    expect(mergeEconomy(current, update).profile.gPoint).toBe(120);
+  });
   it('keeps school accounts separate', () => {
     writeBootstrapCache(session, data, Date.parse('2026-10-04T00:00:00Z'));
     expect(readBootstrapCache(session)?.data.profile.nickname).toBe('A');

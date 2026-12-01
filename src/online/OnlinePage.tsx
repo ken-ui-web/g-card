@@ -19,6 +19,7 @@ import { HEARTBEAT_INTERVAL_MS, opponentTimedOut, phaseSeconds, type PhaseClock 
 import { deckCommit, deriveView, myResult, pickCommit, randomSalt, sha256, stateDigest, type OnlineEntry, type OnlineRoom, type OnlineView, type RoundPick } from './protocol';
 import { initialOnlineSelection, type OnlinePoolItem } from './selection';
 import { requireMatchingOnlineMode } from './accountMode';
+import { createViewCache } from './viewCache';
 
 type Reward = { status: string; reason?: string; result: string; awarded: number; gPoint: number; onlineRewards: number };
 type EncryptProof = { round: number; index: number; to: CardType; salt: string };
@@ -182,6 +183,7 @@ export function OnlinePage() {
     if (!db || !uid || !roomId) return;
     let active = true;
     let revision = 0;
+    const deriveRoomView = createViewCache();
     const unsubscribe = onValue(ref(db, roomPath(roomId)), (snapshot) => {
       if (!active) return;
       const currentRevision = ++revision;
@@ -190,7 +192,7 @@ export function OnlinePage() {
       try { requireMatchingOnlineMode(next.meta.guestBattle, guestBattle); }
       catch (failure) { setError((failure as Error).message); return; }
       setRoom(next);
-      void deriveView(next).then((derived) => { if (active && revision === currentRevision) setView(derived); }).catch(() => { if (active && revision === currentRevision) setError('対戦データを確認できません。'); });
+      void deriveRoomView(next).then((derived) => { if (active && revision === currentRevision) setView(derived); }).catch(() => { if (active && revision === currentRevision) setError('対戦データを確認できません。'); });
     }, (failure) => {
       if (active && !['complete', 'invalid'].includes(rewardStatus.current) && viewPhase.current !== 'forfeit') {
         setError(`部屋に接続できません：${failure.message}`);
@@ -336,12 +338,6 @@ export function OnlinePage() {
       .catch(() => { attempt.retryAt = Date.now() + 3000; })
       .finally(() => { attempt.pending = false; });
   }, [db, uid, roomId, room, joined, opponentUid, opponentOffline, view, elapsed]);
-
-  useEffect(() => {
-    if (!session || guestBattle || !roomId || !reward || room?.meta.teacherTest || reward.status === 'complete' || reward.status === 'invalid') return;
-    const timer = window.setInterval(() => { void callApi<Reward>('onlineResult', session, { battleId: roomId }).then(setReward).catch(() => {}); }, 3000);
-    return () => window.clearInterval(timer);
-  }, [session, roomId, reward?.status, room?.meta.teacherTest]);
 
   useEffect(() => {
     if (reward?.status === 'complete' && reward.awarded > 0 && !pointSoundPlayed.current) {
@@ -535,7 +531,7 @@ export function OnlinePage() {
                 const card = item ? battleCardDefinition(item.cardId, item.trainLevel) : null;
                 return <div className={`battle-deck-slot${card?.rarity === 'SSR' ? ' deck-card--ssr' : ''}${!card ? ' battle-deck-slot--empty' : ''}`} key={index}>
                   <small>{index + 1}枚目</small>
-                  {card && item ? <><Card frameId={item.frameId} card={card} width={100} /><strong>{card.name}</strong><span>{card.rarity} · {typeLabels[card.type]}</span><button type="button" aria-label={`${card.name}を外す`} onClick={() => toggleSelectedCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
+                  {card && item ? <><Card preview frameId={item.frameId} card={card} width={100} /><strong>{card.name}</strong><span>{card.rarity} · {typeLabels[card.type]}</span><button type="button" aria-label={`${card.name}を外す`} onClick={() => toggleSelectedCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
                 </div>;
               })}
             </div>
@@ -547,7 +543,7 @@ export function OnlinePage() {
             </div>
             <div className="online-deck-grid">{pool.filter((item) => !selectedValid.includes(item.id) && (deckType === 'all' || getCard(item.cardId).type === deckType)).map((item) => {
               const card = battleCardDefinition(item.cardId, item.trainLevel);
-              return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card frameId={item.frameId} card={card} width={110} /><strong>{card.name}</strong><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
+              return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card preview frameId={item.frameId} card={card} width={110} /><strong>{card.name}</strong><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
             })}</div>
           </>}
         </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>

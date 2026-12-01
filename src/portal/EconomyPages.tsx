@@ -15,12 +15,14 @@ import { readTrainingDraft, runTrainingCount, stageMuscle, stageRun, trainingCos
 import { trainingCap } from '../data/trainingCaps';
 import { useScrolledPast } from '../components/useScrolledPast';
 import { TrainingDock } from './TrainingDock';
+import { cardArtUrl } from '../data/cardArt';
+import { useVisibleEffects } from '../components/useVisibleEffects';
 
 type Page = 'shop' | 'training' | 'collection';
 const FusionCollection = lazy(() => import('./FusionCollection').then(module => ({ default: module.FusionCollection })));
 type Feedback = { phase: 'working' | 'done' | 'error'; title: string; detail?: string; balance?: number; image?: string; workingKind?: 'pack' | 'card'; icon?: PortalIconName; acquired?: CardMaster[]; missions?: EconomyState['completedMissions'] };
 type FeedbackPlan = { working: string; workingImage?: string; workingKind?: 'pack' | 'card'; done: (result: EconomyState) => Omit<Feedback, 'phase' | 'balance' | 'missions'> };
-const cardImage = (card: CardMaster) => `${import.meta.env.BASE_URL}images/cards/${card.image}?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
+const cardImage = (card: CardMaster) => cardArtUrl(card.image);
 const cardSizeKey = 'g-card-card-size-v1';
 const deckTypes: CardType[] = ['rock', 'scissors', 'paper'];
 const salePrice = (data: BootstrapData, owned: OwnedCard, card: CardMaster) => (data.economy.sellPrices?.[card.rarity] ?? 0) + (owned.trainingSpent ?? data.economy.muscleCostBase * owned.trainLevel + data.economy.muscleCostStep * owned.trainLevel * (owned.trainLevel - 1) / 2);
@@ -30,11 +32,20 @@ function CardSizeToggle({ compact, onToggle }: { compact: boolean; onToggle: () 
 }
 
 function CardTile({ card, owned, frameId, children, className = '' }: { card: CardMaster; owned?: OwnedCard; frameId?: string; children?: React.ReactNode; className?: string }) {
+  const effectsRef = useVisibleEffects<HTMLElement>(['SR', 'SSR'].includes(card.rarity) || Boolean(frameId ?? owned?.frameId));
   const runtime = owned && availableCards.some(item => item.cardId === card.cardId) ? battleCardDefinition(card.cardId, owned.trainLevel, owned.fusionUsed) : null;
   const text = runtime?.fused ? runtime.text : card.text;
   const damageEffect = (runtime?.fused ? runtime : card).effects?.find((effect) => effect.type === 'damage');
   const baseDamage = damageEffect && 'amount' in damageEffect ? damageEffect.amount : undefined;
-  return <article className={`economy-card panel economy-card--${card.rarity.toLowerCase()} ${className}`}><FramedArt frameId={frameId ?? owned?.frameId}><span className="fusion-art"><img src={cardImage(card)} alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="economy-card__body"><h3><span className="economy-card__title" title={card.name}>{card.name}</span><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></h3><p className="economy-card__effect" title={text}>{text}</p>{owned && card.type === 'rock' && <p>筋トレ +{owned.trainLevel}{baseDamage !== undefined ? ` · 最終ダメージ ${baseDamage + (owned.trainLevel + card.trainingBonus) * card.trainingMultiplier}` : ''}</p>}{children}</div></article>;
+  return <article ref={effectsRef} className={`economy-card panel economy-card--${card.rarity.toLowerCase()} ${className}`}><FramedArt frameId={frameId ?? owned?.frameId}><span className="fusion-art"><img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="economy-card__body"><h3><span className="economy-card__title" title={card.name}>{card.name}</span><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></h3><p className="economy-card__effect" title={text}>{text}</p>{owned && card.type === 'rock' && <p>筋トレ +{owned.trainLevel}{baseDamage !== undefined ? ` · 最終ダメージ ${baseDamage + (owned.trainLevel + card.trainingBonus) * card.trainingMultiplier}` : ''}</p>}{children}</div></article>;
+}
+
+function CatalogCard({ card, count }: { card: CardMaster; count: number }) {
+  const effectsRef = useVisibleEffects<HTMLElement>(['SR', 'SSR'].includes(card.rarity));
+  return <article ref={effectsRef} className={`economy-card panel economy-card--${card.rarity.toLowerCase()}`}>
+    <img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" className={count ? '' : 'is-locked'} alt={count ? `${card.name}のカード表面` : '未所持のカード'} />
+    <div className="economy-card__name"><strong>{count ? card.name : '未所持のカード'}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div><small>所持 {count} 枚</small>
+  </article>;
 }
 
 function PackContentsDialog({ pack, cards, onClose }: { pack: PackMaster; cards: CardMaster[]; onClose: () => void }) {
@@ -43,7 +54,7 @@ function PackContentsDialog({ pack, cards, onClose }: { pack: PackMaster; cards:
     <p>確率は通常の抽選1回あたりです。同じレア度の収録カードから均等に選ばれます。</p>
     {pack.pityCount > 0 && <p>天井に達したパックの1枚目はSR以上確定となり、下記の確率とは異なります。</p>}
     <div className="economy-pack-contents">{packContents(pack, cards).map(({ card, chance }) => <div className="economy-pack-content" key={card.cardId}>
-      <img src={cardImage(card)} alt="" /><div><strong>{card.name} <span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></strong><p>{card.text}</p></div><b>{formatPackChance(chance)}</b>
+      <img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt="" /><div><strong>{card.name} <span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></strong><p>{card.text}</p></div><b>{formatPackChance(chance)}</b>
     </div>)}</div>
     <button type="button" className="button button--primary" autoFocus onClick={onClose}>閉じる</button>
   </div></div>, document.body);
@@ -321,7 +332,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
           const card = owned ? cardById(owned.cardId) : null;
           return <div className={`deck-slot panel${card ? ` economy-card--${card.rarity.toLowerCase()}` : ' deck-slot--empty'}`} key={index}>
             <span className="deck-slot__number">{index + 1}枚目</span>
-            {card ? <><FramedArt frameId={owned?.frameId}><span className="fusion-art"><img src={cardImage(card)} alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id))}>外す</button></>
+            {card ? <><FramedArt frameId={owned?.frameId}><span className="fusion-art"><img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id))}>外す</button></>
               : <span className="deck-slot__placeholder">空き</span>}
           </div>;
         })}
@@ -333,6 +344,6 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
       </div>
       <div className="button-row"><button className="button button--primary" disabled={busy || selectedIds.length !== 4 || selectedSsr > 1} onClick={() => { void transact('saveDeck', { ownedIds: selectedIds }, () => 'デッキを保存しました。'); }}>この４枚を保存</button><a className="button button--ghost" href="#/battle">対戦する</a></div>
     </div>
-      : <div role="tabpanel"><p>カードはグー、チョキ、パーの順です。まだ持っていないカードは暗く表示されます。</p><div className="economy-grid economy-catalog">{data.cardMaster.filter((card) => card.image).sort(compareCards).map((card) => { const count = data.ownedCards.filter((owned) => owned.cardId === card.cardId).length; return <article key={card.cardId} className={`economy-card panel economy-card--${card.rarity.toLowerCase()}`}><img src={cardImage(card)} className={count ? '' : 'is-locked'} alt={count ? `${card.name}のカード表面` : '未所持のカード'} /><div className="economy-card__name"><strong>{count ? card.name : '未所持のカード'}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div><small>所持 {count} 枚</small></article>; })}</div></div>}
+      : <div role="tabpanel"><p>カードはグー、チョキ、パーの順です。まだ持っていないカードは暗く表示されます。</p><div className="economy-grid economy-catalog">{data.cardMaster.filter((card) => card.image).sort(compareCards).map((card) => { const count = data.ownedCards.filter((owned) => owned.cardId === card.cardId).length; return <CatalogCard key={card.cardId} card={card} count={count} />; })}</div></div>}
     {message && <p className="economy-message" role="status">{message}</p>}<a className="button button--ghost" href="#/home">ホームへ戻る</a></section></>;
 }

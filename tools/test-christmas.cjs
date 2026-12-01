@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => {
+  // The preceding economy test intentionally sets the school limit to one.
+  call('gcAdminSaveSettings_',token,{key:'packDailyLimit',value:'10'});
   const read = () => JSON.parse(JSON.stringify(call('gcAdminChristmas_',token).config));
   let config=read();
   const santaRow = sheets.get('Cards').rows.find((row) => row[0] === 'G023');
@@ -36,6 +38,10 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   const purchase=id(),acquired=call('gcOpenPack_',studentToken,{packId:pack.packId},purchase);
   assert.ok(acquired.acquired.every((card)=>card.cardId==='G023'),'限定パックからサンタアッパーが出る');
   assert.equal(call('gcOpenPack_',studentToken,{packId:pack.packId},purchase).gPoint,acquired.gPoint,'再送で再購入しない');
+  assert.equal(call('gcCounter_',student,call('gcToday_'),false).values[5],1,'日付がイベント記録でISO形式になっても同じ購入カウンターを読む');
+  call('gcAdminSaveSettings_',token,{key:'packDailyLimit',value:'1'});
+  assert.throws(()=>call('gcOpenPack_',studentToken,{packId:pack.packId},id()),/上限/,'日付形式で購入上限を回避できない');
+  call('gcAdminSaveSettings_',token,{key:'packDailyLimit',value:'10'});
   const p2=call('gcOpenPack_',studentToken,{packId:pack.packId},id());
   const thirdId=id(),p3=call('gcOpenPack_',studentToken,{packId:pack.packId},thirdId);
   assert.equal(p2.christmasPurchases,2);assert.equal(p3.christmasPurchases,3);assert.equal(p3.guaranteedSanta,true);

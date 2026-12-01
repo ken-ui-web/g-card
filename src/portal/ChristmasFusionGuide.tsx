@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Card } from '../components/Card';
+import { cardArtUrl } from '../data/cardArt';
 import { battleCardDefinition, getCard } from '../data/cards';
 import './ChristmasFusionGuide.css';
 
@@ -28,7 +29,7 @@ export function ChristmasFusionGuide() {
       if (next < 0) return;
       event.preventDefault(); setSelected(examples[next].id); document.getElementById(`fusion-guide-tab-${examples[next].id}`)?.focus();
     }}>
-      {examples.map(item => <button type="button" role="tab" aria-label={item.name} id={`fusion-guide-tab-${item.id}`} tabIndex={selected === item.id ? 0 : -1} aria-selected={selected === item.id} aria-controls="fusion-guide-example" key={item.id} onClick={() => setSelected(item.id)}><img src={`${import.meta.env.BASE_URL}images/cards/${item.id}-front.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`} alt="" /><span className="fusion-guide-tab-name">{item.words.map(word => <span className="fusion-guide-tab-word" key={word}>{word}</span>)}</span></button>)}
+      {examples.map(item => <button type="button" role="tab" aria-label={item.name} id={`fusion-guide-tab-${item.id}`} tabIndex={selected === item.id ? 0 : -1} aria-selected={selected === item.id} aria-controls="fusion-guide-example" key={item.id} onClick={() => setSelected(item.id)}><img src={cardArtUrl(`${item.id}-front.webp`, 'preview')} loading="lazy" decoding="async" alt="" /><span className="fusion-guide-tab-name">{item.words.map(word => <span className="fusion-guide-tab-word" key={word}>{word}</span>)}</span></button>)}
     </div>
     <div className="fusion-guide-example" id="fusion-guide-example" role="tabpanel" aria-labelledby={`fusion-guide-tab-${example.id}`}>
       <div className="fusion-guide-example-heading"><h3>{example.name}の合成例</h3><span>{example.gain}</span></div>

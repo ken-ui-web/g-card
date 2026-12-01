@@ -10,10 +10,12 @@ const GC_EVENT_HEADERS = {
   PlayerFrames: ['email', 'frameId', 'acquiredAt', 'equippedOwnedId', 'noticeSeen'],
 };
 function gcEventSheet_(name) {
-  const book = SpreadsheetApp.openById(gcProperty_('SPREADSHEET_ID'));
-  let sheet = book.getSheetByName(name);
+  const book = gcBook_();
+  const request = gcRequest_();
+  let sheet = request.sheets[name] || book.getSheetByName(name);
   if (!sheet) { try { sheet = book.insertSheet(name); } catch (error) { sheet = book.getSheetByName(name); if (!sheet) throw error; } }
   if (!sheet.getLastRow()) { sheet.getRange(1, 1, 1, GC_EVENT_HEADERS[name].length).setValues([GC_EVENT_HEADERS[name]]); sheet.setFrozenRows(1); }
+  request.sheets[name] = sheet;
   return sheet;
 }
 function gcChristmasDefault_() {
@@ -25,11 +27,10 @@ function gcChristmasDefault_() {
 }
 function gcChristmasConfig_() {
   if (GC_CHRISTMAS_REQUEST_CACHE) return GC_CHRISTMAS_REQUEST_CACHE;
-  const rows = gcSheet_('Settings').getDataRange().getValues();
-  const row = rows.find(function (item) { return item[0] === 'christmasConfig'; });
-  if (!row || !row[1]) return (GC_CHRISTMAS_REQUEST_CACHE = { draft: gcChristmasDefault_(), live: null, revision: '' });
+  const json = gcSettings_().christmasConfig;
+  if (!json) return (GC_CHRISTMAS_REQUEST_CACHE = { draft: gcChristmasDefault_(), live: null, revision: '' });
   try {
-    const config = JSON.parse(row[1]);
+    const config = JSON.parse(json);
     ['draft','live'].forEach(function (key) {
       const event = config[key];
       if (event && !event.eventCardsRevision) {
@@ -59,10 +60,10 @@ function gcChristmasPacks_(packs) {
   const live = gcChristmasConfig_().live;
   return gcChristmasActive_(live) ? packs.filter(function (pack) { return pack.packId !== GC_CHRISTMAS_ID; }).concat([gcChristmasPack_(live)]) : packs.filter(function (pack) { return pack.packId !== GC_CHRISTMAS_ID; });
 }
-function gcChristmasCards_(identity) {
+function gcChristmasCards_(identity, owned) {
   if (GC_EVENT_CARD_IDS.some(function (id) { return !gcCardMaster_().some(function (card) { return card.cardId === id; }); })) gcWithLock_(function () { gcChristmasEnsureCard_(); });
   const live = gcChristmasConfig_().live;
-  const disclosed = Boolean(identity && identity.admin || live && live.published || identity && gcOwned_(identity.email).some(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) >= 0; }));
+  const disclosed = Boolean(identity && identity.admin || live && live.published || identity && (owned || gcOwned_(identity.email)).some(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) >= 0; }));
   return gcCardMaster_().filter(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) < 0 || disclosed; }).map(function (card) {
     return GC_EVENT_CARD_IDS.indexOf(card.cardId) >= 0 ? Object.assign({}, card, { name: card.cardId === 'G023' ? 'サンタアッパー' : card.name, active: gcChristmasActive_(live), inPack: gcChristmasActive_(live), shopPrice: null }) : card;
   });
@@ -74,8 +75,8 @@ function gcFrameRows_(email) {
 function gcFrames_(email) {
   return gcFrameRows_(email).map(function (item) { return { frameId: String(item.row[1]), acquiredAt: String(item.row[2]), equippedOwnedId: String(item.row[3] || ''), noticeSeen: item.row[4] === true }; });
 }
-function gcFramedOwned_(email, cards) {
-  const frames = gcFrames_(email);
+function gcFramedOwned_(email, cards, frames) {
+  frames = frames || gcFrames_(email);
   return cards.map(function (card) { const frame = frames.find(function (item) { return item.equippedOwnedId === card.ownedId; }); return frame ? Object.assign({}, card, { frameId: frame.frameId }) : card; });
 }
 function gcChristmasProgress_(email) {
@@ -214,7 +215,7 @@ function gcGetChristmas_(token, preview) {
 // the script lock and recover pending intents before allowing another mutation.
 // Reapplying absolute cell values is safe; completed receipts prevent rerolls.
 function gcRecoverEventTransactions_() {
-  const book = SpreadsheetApp.openById(gcProperty_('SPREADSHEET_ID'));
+  const book = gcBook_();
   const log = book.getSheetByName('EventTransactions');
   if (!log || log.getLastRow() < 2) return;
   const rows = log.getDataRange().getValues();

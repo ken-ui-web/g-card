@@ -1,0 +1,7 @@
+[data-effects-offscreen="true"],[data-effects-offscreen="true"]::before,[data-effects-offscreen="true"]::after,
+[data-effects-offscreen="true"] *,[data-effects-offscreen="true"] *::before,[data-effects-offscreen="true"] *::after,
+html.effects-paused [data-effects-managed="true"],html.effects-paused [data-effects-managed="true"]::before,html.effects-paused [data-effects-managed="true"]::after,
+html.effects-paused [data-effects-managed="true"] *,html.effects-paused [data-effects-managed="true"] *::before,html.effects-paused [data-effects-managed="true"] *::after {
+  animation-play-state:paused!important;
+  will-change:auto!important;
+}

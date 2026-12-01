@@ -15,7 +15,15 @@ export default defineConfig({
         { src: 'images/brand/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
       ],
     },
-    workbox: { globIgnores: ['**/images/cards/**'], navigateFallback: 'index.html' },
+    workbox: {
+      globIgnores: ['**/images/cards/**', '**/images/card-previews/**'],
+      navigateFallback: 'index.html',
+      runtimeCaching: [{
+        urlPattern: /\/images\/(?:cards|card-previews)\/[^/]+\.webp(?:\?|$)/,
+        handler: 'CacheFirst',
+        options: { cacheName: 'g-card-art-v1', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 160, maxAgeSeconds: 30 * 24 * 60 * 60 } },
+      }],
+    },
   })],
   base: process.env.VITE_BASE_PATH || '/',
 });
