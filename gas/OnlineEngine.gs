@@ -1103,6 +1103,16 @@ var GC_ONLINE_ENGINE = (() => {
     return { ...state, players, round: outcome === null ? state.round + 1 : state.round, phase: outcome === null ? "select" : "finished", reveal: null, history: [...state.history, log], outcome };
   }
 
+  // src/game/roundRecord.ts
+  function roundRecord(log) {
+    const damageTaken = [0, 0], healing = [0, 0];
+    for (const event of log.events) {
+      if (event.kind === "damage") damageTaken[event.target] += event.amount;
+      if (event.kind === "heal") healing[event.actor] += event.amount;
+    }
+    return { round: log.round, cards: [log.cards[0].cardId, log.cards[1].cardId], types: [log.cards[0].currentType, log.cards[1].currentType], winner: log.winner, damageTaken, healing, lifeAfter: [...log.lifeAfter] };
+  }
+
   // src/online/protocol.ts
   function stableDeck(entries) {
     return JSON.stringify(entries.map((entry) => entry.frameId ? [entry.cardId, entry.ownedId || "", entry.trainLevel, entry.frameId] : [entry.cardId, entry.ownedId || "", entry.trainLevel]));
@@ -1126,13 +1136,14 @@ var GC_ONLINE_ENGINE = (() => {
     const decks = uids.map((uid) => room.decks?.[uid]);
     const types = [decks[0]?.types ? [...decks[0].types] : [], decks[1]?.types ? [...decks[1].types] : []];
     const ssr = [decks[0]?.ssr ? [...decks[0].ssr] : [], decks[1]?.ssr ? [...decks[1].ssr] : []];
-    let view = { phase: "deck", round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null };
+    let view = { phase: "deck", round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null, history: [] };
     if (room.forfeit) {
       const winner = uids.indexOf(room.forfeit.winnerUid);
       const loser = uids.indexOf(room.forfeit.loserUid);
       if (winner < 0 || loser < 0 || winner === loser)
         return invalid(view, "\u4E0D\u6226\u52DD\u306E\u60C5\u5831\u304C\u6B63\u3057\u304F\u3042\u308A\u307E\u305B\u3093");
-      return { ...view, phase: "forfeit", outcome: winner };
+      const replay = deriveLegacyView({ ...room, forfeit: void 0 });
+      return { ...view, phase: "forfeit", outcome: winner, history: replay.history };
     }
     if (!uids[1] || !decks[0] || !decks[1])
       return view;
@@ -1160,6 +1171,8 @@ var GC_ONLINE_ENGINE = (() => {
       view.winner = winner;
       const used = [[...view.used[0], reveal[0].index], [...view.used[1], reveal[1].index]];
       const life = [...view.life];
+      const damageTaken = [0, 0], healing = [0, 0];
+      const playedTypes = [types[0][reveal[0].index], types[1][reveal[1].index]];
       const nextTypes = [[...types[0]], [...types[1]]];
       const actors = effectOrder(winner, reveal.map((pick) => pick.card), life, room.meta.seed, round);
       if (winner === null)
@@ -1171,10 +1184,12 @@ var GC_ONLINE_ENGINE = (() => {
             const definition = getCard(reveal[actor].card.cardId);
             const amount = effect.amount + (definition.type === "rock" ? (reveal[actor].card.trainLevel + (definition.trainingBonus ?? 0)) * definition.trainingMultiplier : 0);
             life[loser] = Math.max(0, life[loser] - amount);
+            damageTaken[loser] += amount;
             view.events.push(`${amount}\u30C0\u30E1\u30FC\u30B8`);
           } else if (effect.type === "heal") {
             const amount = Math.min(effect.amount, maxLife[actor] - life[actor]);
             life[actor] += amount;
+            healing[actor] += amount;
             view.events.push(`${amount}\u56DE\u5FA9`);
           } else if (effect.type === "changeOpponentType") {
             const candidates = [0, 1, 2, 3].filter((index) => !used[loser].includes(index));
@@ -1195,7 +1210,7 @@ var GC_ONLINE_ENGINE = (() => {
         }
       }
       const outcome = life[0] <= 0 || life[1] <= 0 || round === 4 ? life[0] === life[1] ? "draw" : life[0] > life[1] ? 0 : 1 : null;
-      view = { ...view, life, types: nextTypes, used, outcome };
+      view = { ...view, life, types: nextTypes, used, outcome, history: [...view.history || [], { round, cards: [reveal[0].card.cardId, reveal[1].card.cardId], types: playedTypes, winner, damageTaken, healing, lifeAfter: [...life] }] };
       types[0] = nextTypes[0];
       types[1] = nextTypes[1];
       const digest = stateDigest(view);
@@ -1294,7 +1309,8 @@ var GC_ONLINE_ENGINE = (() => {
         nextDamage: [state.players[0].nextDamage, state.players[1].nextDamage],
         nullified: [state.players[0].hand.filter((card) => card.nullified).map(slotIndex), state.players[1].hand.filter((card) => card.nullified).map(slotIndex)]
       },
-      outcome: state.outcome
+      outcome: state.outcome,
+      history: state.history.map(roundRecord)
     };
   }
   function decodeChoices(value, requests) {
@@ -1331,11 +1347,14 @@ var GC_ONLINE_ENGINE = (() => {
     const types = [decks[0]?.types ? [...decks[0].types] : [], decks[1]?.types ? [...decks[1].types] : []];
     const ssr = [decks[0]?.ssr ? [...decks[0].ssr] : [], decks[1]?.ssr ? [...decks[1].ssr] : []];
     const frames2 = decks.some((deck) => deck?.frames) ? [decks[0]?.frames ?? Array(4).fill(""), decks[1]?.frames ?? Array(4).fill("")] : void 0;
-    let view = { ...frames2 ? { frames: frames2 } : {}, phase: "deck", round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null };
+    let view = { ...frames2 ? { frames: frames2 } : {}, phase: "deck", round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null, history: [] };
     if (room.forfeit) {
       const winner = uids.indexOf(room.forfeit.winnerUid);
       const loser = uids.indexOf(room.forfeit.loserUid);
-      return winner < 0 || loser < 0 || winner === loser ? invalid(view, "\u4E0D\u6226\u52DD\u306E\u60C5\u5831\u304C\u6B63\u3057\u304F\u3042\u308A\u307E\u305B\u3093") : { ...view, phase: "forfeit", outcome: winner };
+      if (winner < 0 || loser < 0 || winner === loser)
+        return invalid(view, "\u4E0D\u6226\u52DD\u306E\u60C5\u5831\u304C\u6B63\u3057\u304F\u3042\u308A\u307E\u305B\u3093");
+      const replay = deriveAdvancedView({ ...room, forfeit: void 0 });
+      return { ...view, phase: "forfeit", outcome: winner, history: replay.history };
     }
     if (!uids[1] || !decks[0] || !decks[1])
       return view;

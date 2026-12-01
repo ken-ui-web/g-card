@@ -16,10 +16,13 @@ import { isBootstrapFresh, patchBootstrapCache, readBootstrapCache, requestBoots
 import { compareCards } from '../data/cardOrder';
 import { connectFirebase, createCodeRoom, disconnectFirebase, firebaseConfigured, firebaseToken, heartbeat, joinCodeRoom, roomPath, setPresence } from './firebase';
 import { HEARTBEAT_INTERVAL_MS, opponentTimedOut, phaseSeconds, type PhaseClock } from './presence';
-import { deckCommit, deriveView, myResult, pickCommit, randomSalt, sha256, stateDigest, type OnlineEntry, type OnlineRoom, type OnlineView, type RoundPick } from './protocol';
+import { deckCommit, deriveView, myResult, pickCommit, randomSalt, sha256, stateDigest, type OnlineEntry, type OnlineRoom, type OnlineView } from './protocol';
 import { initialOnlineSelection, type OnlinePoolItem } from './selection';
 import { requireMatchingOnlineMode } from './accountMode';
 import { createViewCache } from './viewCache';
+import { RoundPresentation } from './RoundPresentation';
+import { canChooseEffect, presentationStep, resolvedRound } from './presentation';
+import { BattleHistory } from '../components/BattleHistory';
 
 type Reward = { status: string; reason?: string; result: string; awarded: number; gPoint: number; onlineRewards: number };
 type EncryptProof = { round: number; index: number; to: CardType; salt: string };
@@ -38,11 +41,6 @@ function onlinePool(account: BootstrapData): OnlinePoolItem[] {
     .map((item) => ({ id: item.ownedId, cardId: item.cardId, trainLevel: item.trainLevel, ...(item.frameId ? { frameId: item.frameId } : {}) }));
 }
 
-function onlineCardDamage(pick: RoundPick): number | null {
-  const card = battleCardDefinition(pick.card.cardId, pick.card.trainLevel);
-  const damage = card.effects.find((effect) => effect.type === 'damage');
-  return damage?.type === 'damage' ? damage.amount + (card.type === 'rock' ? (pick.card.trainLevel + (card.trainingBonus ?? 0)) * card.trainingMultiplier : 0) : null;
-}
 
 function TargetPicker({ view, side, selected, onSelect, type, onType, onSubmit, busy }: {
   view: OnlineView; side: 0 | 1; selected: number[]; onSelect: (next: number[]) => void;
@@ -66,47 +64,6 @@ function TargetPicker({ view, side, selected, onSelect, type, onType, onSubmit, 
   </div>;
 }
 
-function RoundPresentation({ view, side, names, onClose }: { view: OnlineView; side: 0 | 1; names: [string, string]; onClose: () => void }) {
-  const [stage, setStage] = useState<'title' | 'suspense' | 'backs' | 'flipping' | 'fronts'>('title');
-  const [canFlip, setCanFlip] = useState(false);
-  useEffect(() => {
-    if (stage === 'fronts' || stage === 'backs' || stage === 'flipping') return;
-    const delay = stage === 'title' ? 1400 : 2200;
-    const timer = window.setTimeout(() => setStage(stage === 'title' ? 'suspense' : 'backs'), delay);
-    return () => window.clearTimeout(timer);
-  }, [stage]);
-  useEffect(() => {
-    if (stage !== 'backs') return;
-    const timer = window.setTimeout(() => setCanFlip(true), 2600);
-    return () => window.clearTimeout(timer);
-  }, [stage]);
-  useEffect(() => {
-    if (stage !== 'flipping') return;
-    const timer = window.setTimeout(() => setStage('fronts'), 850);
-    return () => window.clearTimeout(timer);
-  }, [stage]);
-  useEffect(() => {
-    if (stage === 'title') playSfx('round');
-    if (stage === 'fronts' && view.winner === null && view.events.some((event) => event.includes('SSR'))) playSfx('rare');
-    if (stage === 'fronts' && view.winner !== null) playSfx(view.events.some((event) => event.includes('回復')) ? 'heal' : view.winner === side ? 'win' : 'damage');
-  }, [stage, view.events, view.winner, side]);
-  const cards = view.reveal!;
-  return <div className="online-presentation panel">
-    {stage === 'title' ? <><p className="eyebrow">ROUND START</p><h2>ラウンド {view.round}</h2><p>お互いのカードが決まりました</p></> : stage === 'suspense' ? <><div className="round-intro__versus">VS</div><p>勝負の行方は…</p></> : <>
-      <p className="eyebrow">ROUND {view.round} REVEAL</p>
-      {stage === 'backs' && <p className="online-reveal-types" role="status">{typeLabels[cards[0].currentType ?? view.types[0][cards[0].index]]} <span>VS</span> {typeLabels[cards[1].currentType ?? view.types[1][cards[1].index]]}</p>}
-      <div className="online-reveal-grid">{cards.map((pick, index) => <div key={index}><span>{names[index]}</span>
-        <div className={`flip-card online-flip-card${stage === 'flipping' || stage === 'fronts' ? ' is-flipped' : ''}`}><div className="flip-card__inner">
-          <div className="flip-card__face flip-card__face--back" aria-hidden={stage === 'fronts'}><Card frameId={pick.card.frameId} card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} side="back" backType={pick.currentType ?? view.types[index as 0 | 1][pick.index]} /></div>
-          <div className="flip-card__face flip-card__face--front" aria-hidden={stage !== 'fronts'}><Card frameId={pick.card.frameId} card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} damage={view.revealDamage?.[index] ?? onlineCardDamage(pick)} /></div>
-        </div></div>
-        {stage === 'backs' && <strong className="reveal-entry__type">{typeLabels[pick.currentType ?? view.types[index as 0 | 1][pick.index]]}{view.winner === index ? ' · 勝ち' : view.winner === null ? ' · あいこ' : ' · 負け'}</strong>}
-      </div>)}</div>
-      <h2>{view.winner === null ? view.events.some((event) => event.includes('SSR')) ? 'あいこ · SSR発動！' : 'あいこ' : view.winner === side ? 'このラウンドは勝ち' : 'このラウンドは負け'}</h2>
-      {stage === 'backs' ? <><p className="reveal-hint">種類と勝敗を見たら、カードをめくろう。</p><button className="button button--primary" disabled={!canFlip} onClick={() => { playSfx('flip'); setStage('flipping'); }}>{canFlip ? 'カードをめくる' : '勝敗を見てね…'}</button></> : stage === 'flipping' ? <p role="status">カードをめくっています…</p> : <><p>{view.events.join(' · ')}</p><button className="button button--primary" onClick={onClose}>{view.outcome !== null ? '結果を見る' : '次のラウンドへ'}</button></>}
-    </>}
-  </div>;
-}
 
 export function OnlinePage() {
   const session = savedSession();
@@ -132,6 +89,7 @@ export function OnlinePage() {
   const [localConnected, setLocalConnected] = useState(false);
   const [presentation, setPresentation] = useState<OnlineView | null>(null);
   const [seenRound, setSeenRound] = useState(0);
+  const [openedRound, setOpenedRound] = useState(0);
   const [targetSelections, setTargetSelections] = useState<number[]>([]);
   const [targetType, setTargetType] = useState<CardType>('rock');
   const actionKey = useRef(new Set<string>());
@@ -156,7 +114,7 @@ export function OnlinePage() {
 
   const enterRoom = (id: string) => {
     if (currentRoom.current === id) return;
-    currentRoom.current = id; setRoomId(id); setRoom(null); setView(null); setEntries(null); setSalt(''); setJoined(false); setBusy(false); setReward(null); setReportRetry(0); setPresentation(null); setSeenRound(0); entered.current = false; actionKey.current.clear(); pointSoundPlayed.current = false; rewardCacheApplied.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
+    currentRoom.current = id; setRoomId(id); setRoom(null); setView(null); setEntries(null); setSalt(''); setJoined(false); setBusy(false); setReward(null); setReportRetry(0); setPresentation(null); setSeenRound(0); setOpenedRound(0); entered.current = false; actionKey.current.clear(); pointSoundPlayed.current = false; rewardCacheApplied.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
     window.history.replaceState(null, '', `#/online?room=${encodeURIComponent(id)}`);
   };
 
@@ -306,7 +264,7 @@ export function OnlinePage() {
       const card = view.known?.[mySide]?.[view.intelTarget!] ?? entries![view.intelTarget!];
       await set(ref(db, `${path}/rounds/${view.round}/intelReveal/${uid}`), { cardId: card.cardId, trainLevel: card.trainLevel, ...(card.frameId ? { frameId: card.frameId } : {}) });
     });
-    if (view.phase === 'verify' && !record?.stateHash?.[uid]) takeAction(`hash-${view.round}`, async () => {
+    if (view.phase === 'verify' && seenRound >= view.round && !record?.stateHash?.[uid]) takeAction(`hash-${view.round}`, async () => {
       await set(ref(db, `${path}/rounds/${view.round}/stateHash/${uid}`), await stateDigest(view));
     });
     if (view.phase === 'final' && !room.final?.[uid]) takeAction('final', () => set(ref(db, `${path}/final/${uid}`), { entries, salt, ...(room.meta.protocolVersion === 2 ? { encryptProofs: encryptProofs(roomId) } : {}) }));
@@ -317,7 +275,7 @@ export function OnlinePage() {
         return;
       }
     });
-  }, [db, uid, room, view, entries, salt, joined, session, roomId, reward, mySide, account, reportRetry, localConnected]);
+  }, [db, uid, room, view, entries, salt, joined, session, roomId, reward, mySide, account, reportRetry, localConnected, seenRound]);
 
   useEffect(() => {
     if (!session || guestBattle || room?.meta.teacherTest || !joined || !localConnected || !view || settling.current || reward && ['complete', 'invalid'].includes(reward.status)) return;
@@ -367,8 +325,8 @@ export function OnlinePage() {
   useEffect(() => { if (view?.phase === 'forfeit') setPresentation(null); }, [view?.phase]);
   useEffect(() => { if (reward?.status === 'invalid' || reward?.reason === 'forfeit') setPresentation(null); }, [reward?.status, reward?.reason]);
   useEffect(() => {
-    if (view?.phase === 'verify' && view.reveal && view.round > seenRound && !presentation) setPresentation(view);
-  }, [view, seenRound, presentation]);
+    if (reward?.status !== 'invalid' && reward?.reason !== 'forfeit' && presentationStep(view, openedRound, seenRound) && !presentation) setPresentation(view);
+  }, [view, openedRound, seenRound, presentation, reward?.status, reward?.reason]);
 
   const pool = useMemo(() => {
     if (!account) return [];
@@ -439,7 +397,7 @@ export function OnlinePage() {
   };
 
   const chooseTarget = async (selection = targetSelections, to = targetType) => {
-    if (!db || !view || !localConnected || busy) return;
+    if (!db || !view || !localConnected || busy || presentation || !canChooseEffect(view, openedRound) || view.targetOwner !== mySide) return;
     playSfx('select');
     setBusy(true);
     try {
@@ -474,9 +432,11 @@ export function OnlinePage() {
   };
 
   useEffect(() => {
-    if (!room || !view || !joined || !entries && view.phase !== 'deck' || presentation || reward && ['complete', 'invalid'].includes(reward.status)) return;
-    const key = `${roomId}:${view.round}:${view.phase}`;
-    const seconds = phaseSeconds(phaseClock.current, key, elapsed, !localConnected || opponentAway);
+    if (!room || !view || !joined || !entries && view.phase !== 'deck' || reward && ['complete', 'invalid'].includes(reward.status)) return;
+    const key = `${roomId}:${view.round}:${view.phase}:${view.targetOwner ?? ''}`;
+    const paused = Boolean(presentation || presentationStep(view, openedRound, seenRound));
+    const seconds = phaseSeconds(phaseClock.current, key, elapsed, paused || !localConnected || opponentAway);
+    if (paused) return;
     if (!localConnected || opponentAway) return;
     if (view.phase === 'deck' && !room.decks?.[uid] && seconds >= 90) {
       if (selectedValid.length === 4 && selectedSsr <= 1) takeAction('deck-timeout', submitDeck);
@@ -498,15 +458,16 @@ export function OnlinePage() {
         [([0, 1, 2, 3].filter((index) => !view.used[mySide === 0 ? 1 : 0].includes(index)))[0]];
       if (automatic.length && automatic.every((index) => index !== undefined)) takeAction(`target-timeout-${view.round}`, () => chooseTarget(automatic));
     }
-  }, [elapsed, view, room, joined, entries, roomId, uid, selectedValid, pool, mySide, presentation, localConnected, opponentAway]);
+  }, [elapsed, view, room, joined, entries, roomId, uid, selectedValid, pool, mySide, presentation, openedRound, seenRound, localConnected, opponentAway]);
 
   const leave = () => {
     if (db && uid && roomId && room?.players?.[uid]) void set(ref(db, `${roomPath(roomId)}/players/${uid}/connected`), false).catch(() => {});
-    currentRoom.current = ''; setRoomId(''); setRoom(null); setView(null); setReward(null); setReportRetry(0); setJoined(false); setPresentation(null); setSeenRound(0); entered.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
+    currentRoom.current = ''; setRoomId(''); setRoom(null); setView(null); setReward(null); setReportRetry(0); setJoined(false); setPresentation(null); setSeenRound(0); setOpenedRound(0); entered.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
     window.history.replaceState(null, '', '#/online');
   };
 
-  if (presentation) return <main className="app-shell online-shell app-shell--battle" style={battleBackgroundStyle}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><SoundToggle /></header><section className="online-panel">{room?.meta.teacherTest && <p role="status">管理者テスト対戦 · Gポイントは増減しません</p>}<RoundPresentation key={presentation.round} view={presentation} side={mySide} names={[playerName(room?.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1'), playerName(room?.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2')]} onClose={() => { setSeenRound(presentation.round); setPresentation(null); }} /></section></main>;
+  if (!presentation && reward?.status !== 'invalid' && reward?.reason !== 'forfeit' && presentationStep(view, openedRound, seenRound)) return <main className="app-shell"><LoadingState text="カードをオープンする準備中" /></main>;
+  if (presentation) return <main className="app-shell online-shell app-shell--battle" style={battleBackgroundStyle}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><SoundToggle /></header><section className="online-panel">{room?.meta.teacherTest && <p role="status">管理者テスト対戦 · Gポイントは増減しません</p>}<RoundPresentation key={`${presentation.round}:${openedRound >= presentation.round ? 'result' : 'open'}`} mode={openedRound >= presentation.round ? 'result' : 'open'} view={presentation} side={mySide} names={[playerName(room?.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1'), playerName(room?.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2')]} onClose={() => { setOpenedRound(presentation.round); if (resolvedRound(presentation)) setSeenRound(presentation.round); setPresentation(null); }} /></section></main>;
   return <main className={`app-shell online-shell${roomId ? ' app-shell--battle' : ''}`} style={roomId ? battleBackgroundStyle : undefined}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><div className="online-header-actions"><SoundToggle />{!guestBattle && <a href="#/ranking" className="text-link">ランキング</a>}</div></header>
     <section className="panel online-panel"><p className="eyebrow">ONLINE BATTLE</p><h1>友達とカードで対戦</h1>{guestBattle && <p role="status">ゲスト同士の対戦です。自分の所持カード・筋トレ値・最大ライフを使います。ランキングとG報酬は対象外です。</p>}
       {teacherTestMode && !roomId && <p role="status">管理者テストモードです。同じ学校アカウントを別端末でも開いて対戦できます。Gポイントは増減しません。</p>}
@@ -515,7 +476,8 @@ export function OnlinePage() {
       {room && !room.meta.teacherTest && account?.profile.role === 'admin' && <p role="status">通常対戦の部屋です。同じ学校アカウント同士では参加できません。</p>}
       {room && joined && !localConnected && view?.outcome === null && <p role="status">通信が切れています。再接続を待っています。制限時間は一時停止中です。</p>}
       {room && joined && localConnected && opponentAway && !opponentOffline && view?.outcome === null && <p role="status">相手との通信を確認中です。制限時間は一時停止中です。</p>}
-      {!session ? <p>ホームで学校アカウントかゲストでログインしてください。<a href="#/home">ホームへ戻る</a></p> : !firebaseConfigured ? <p>先生によるFirebaseの接続設定を待っています。</p> : !account || !db ? <LoadingState text="対戦に接続中" cardTips /> : !onlineAvailable ? <p>オンライン対戦は先生が公開すると使えます。</p> : !roomId ? <><p>所持しているカードから4枚を選び、友達と対戦します。最大ライフ {maxLife}</p>{account.needsNickname && <p role="alert">ホームでゲストのニックネームを決めてください。</p>}{!canBuildDeck && <p role="alert">オンライン対戦には自分のカードが4枚必要です。SSRは1枚まで使えます。カード購入でそろえてください。</p>}<div className="button-row"><button className="button button--primary" disabled={busy || !canBuildDeck} onClick={() => { void startCode(); }}>部屋を作る</button></div><label>友達の4桁コード<input inputMode="numeric" maxLength={4} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} /></label><button className="button button--ghost" disabled={busy || !canBuildDeck || code.length !== 4} onClick={() => { void joinCode(); }}>コードで参加</button></> : !room ? <>{error ? <button type="button" className="button button--ghost" onClick={leave}>対戦から戻る</button> : <LoadingState text="部屋を読み込み中" />}</> : room.meta.deckMode !== 'owned' ? <><p role="alert">サンプルカードのオンライン対戦は終了しました。自分のカードで新しい部屋を作ってください。</p><div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></> : <><p>自分のカード{room.meta.code ? ` · ルームコード ${room.meta.code}` : ''}</p><p>{playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1')} VS {room.meta.guestUid ? playerName(room.players?.[room.meta.guestUid]?.nickname || '相手') : '相手を待っています…'}</p>
+      {!session ? <p>ホームで学校アカウントかゲストでログインしてください。<a href="#/home">ホームへ戻る</a></p> : !firebaseConfigured ? <p>先生によるFirebaseの接続設定を待っています。</p> : !account || !db ? <LoadingState text="対戦に接続中" cardTips /> : !onlineAvailable ? <p>オンライン対戦は先生が公開すると使えます。</p> : !roomId ? <><p>所持しているカードから4枚を選び、友達と対戦します。最大ライフ {maxLife}</p>{account.needsNickname && <p role="alert">ホームでゲストのニックネームを決めてください。</p>}{!canBuildDeck && <p role="alert">オンライン対戦には自分のカードが4枚必要です。SSRは1枚まで使えます。カード購入でそろえてください。</p>}<div className="button-row"><button className="button button--primary" disabled={busy || !canBuildDeck} onClick={() => { void startCode(); }}>部屋を作る</button></div><label>友達の4桁コード<input inputMode="numeric" maxLength={4} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} /></label><button className="button button--ghost" disabled={busy || !canBuildDeck || code.length !== 4} onClick={() => { void joinCode(); }}>コードで参加</button></> : !room ? <>{error ? <button type="button" className="button button--ghost" onClick={leave}>対戦から戻る</button> : <LoadingState text="部屋を読み込み中" />}</> : room.meta.deckMode !== 'owned' ? <><p role="alert">サンプルカードのオンライン対戦は終了しました。自分のカードで新しい部屋を作ってください。</p>
+        <div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></> : <><p>自分のカード{room.meta.code ? ` · ルームコード ${room.meta.code}` : ''}</p><p>{playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1')} VS {room.meta.guestUid ? playerName(room.players?.[room.meta.guestUid]?.nickname || '相手') : '相手を待っています…'}</p>
         {!room.meta.guestUid ? <LoadingState text="相手を待っています。コードを友達に伝えてください" /> : !joined ? <LoadingState text="対戦相手の参加を確認中" /> : reward?.status === 'invalid' ? <div role="status"><h2>{reward.reason === 'cancelled' ? '対戦を中断しました' : '無効試合'}</h2><p>{reward.reason === 'cancelled' ? '両者の中断、または対戦の準備中のため、勝利数とGは変わりません。' : '対戦データを確認できなかったため、勝利数とGは変わりません。'}</p></div> : reward?.status === 'complete' && !guestBattle && !room.meta.teacherTest ? <div role="status"><h2>{reward.result === 'draw' ? '引き分け' : reward.reason === 'forfeit' ? reward.result === 'win' ? '不戦勝' : '不戦敗' : reward.result === 'win' ? '勝利！' : '敗北'}</h2><p>{reward.reason === 'forfeit' ? '30秒以上の切断で対戦が終了しました。勝敗を記録しました。G報酬はありません。' : `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G`}</p></div> : view?.phase === 'forfeit' ? <div role="status"><h2>{myResult(view, mySide) === 'win' ? '不戦勝' : '不戦敗'}</h2><p>30秒以上の切断で対戦は終了しました。Gポイントは付与されません。</p>{!guestBattle && !room.meta.teacherTest && <LoadingState text="勝敗を記録中" />}</div> : opponentOffline && view?.outcome === null && view?.phase !== 'invalid' ? <div role="status"><h2>相手の接続が切れました</h2><p>30秒以上戻らなかったため、勝敗を確定しています…</p></div> : view?.phase === 'deck' ? <>
           <h2>カードを4枚選ぶ</h2><SsrGuide compact />
           <p>制限時間90秒。相手には種類とSSRかどうかが見え、カード名はラウンドまで隠れます。SSRは1枚までです。</p>
@@ -546,7 +508,7 @@ export function OnlinePage() {
               return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card preview frameId={item.frameId} card={card} width={110} /><strong>{card.name}</strong><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
             })}</div>
           </>}
-        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
+        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <>{view.reveal && ['target', 'swapReveal', 'intelReveal'].includes(view.phase) && <div className="online-effect-reveal"><h2>効果発動</h2><p>{view.winner === null ? 'あいこ' : view.winner === mySide ? 'このラウンドは勝ち' : 'このラウンドは負け'}</p><div>{view.reveal.map((pick, index) => <figure key={index}><Card card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} /><figcaption>{getCard(pick.card.cardId).name}</figcaption></figure>)}</div></div>}<OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
           {view.phase === 'reveal' ? <p role="status">お互いのカードを公開中…</p>
             : view.phase === 'target' && view.targetOwner === mySide && room.meta.protocolVersion === 2 ? <TargetPicker view={view} side={mySide} selected={targetSelections} onSelect={setTargetSelections} type={targetType} onType={setTargetType} onSubmit={() => { void chooseTarget(); }} busy={busy} />
             : view.phase === 'target' && view.targetOwner === mySide ? <><p>相手の残りカードを1枚選んでください（20秒）。</p><div className="online-targets">{view.types[mySide === 0 ? 1 : 0].map((_, index) => view.used[mySide === 0 ? 1 : 0].includes(index) ? null : <button key={index} onClick={() => { void chooseTarget([index]); }}>{typeLabels[view.types[mySide === 0 ? 1 : 0][index]]} · {index + 1}番</button>)}<button onClick={() => { void chooseTarget([-1]); }}>変更しない</button></div></>
@@ -554,7 +516,8 @@ export function OnlinePage() {
             : view.phase === 'swapReveal' || view.phase === 'intelReveal' ? <p role="status">カードの情報を確認しています…</p>
             : view.phase === 'verify' && view.reveal ? <p role="status">次のラウンドを同期中…</p>
             : <p role="status">デッキの最終確認中…</p>}
-        </OnlineBattleBoard>}
+        </OnlineBattleBoard></>}
+        {view && reward?.status !== 'invalid' && view.phase !== 'invalid' && (reward?.status === 'complete' || ['finished', 'forfeit'].includes(view.phase)) && <BattleHistory rounds={view.history ?? []} side={mySide} names={[playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1'), playerName(room.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2')]} />}
         <div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></>}
       {busy && <p className="online-action-working" role="status"><span aria-hidden="true" />対戦操作を送信中…</p>}
       {error && <p role="alert" className="portal-error">{error}</p>}

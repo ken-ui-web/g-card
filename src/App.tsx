@@ -1,3 +1,5 @@
+import { BattleHistory } from './components/BattleHistory';
+import { roundRecord } from './game/roundRecord';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChristmasPage, christmasActive } from './portal/ChristmasPage';
 import { santaPublicState } from './game/santa';
@@ -14,7 +16,7 @@ import { showRewardCelebration } from './components/RewardCelebration';
 import { playSfx } from './audio/sfx';
 import { availableCards, battleCardDefinition, defaultDeckIds, getCard, ssrCount, type CardDefinition, type CardType, typeLabels } from './data/cards';
 import { selectedFromSlots, toDeckSlots, toggleDeckSlot, validDeckSlots, type DeckSlots } from './data/deckSlots';
-import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, shownDamage, requiredPick, type BattleCard, type BattleEvent, type BattleMode, type BattleState, type DeckEntry, type PlayerIndex, type RoundChoice, type RoundLog } from './game/battle';
+import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, shownDamage, requiredPick, type BattleCard, type BattleEvent, type BattleMode, type BattleState, type DeckEntry, type PlayerIndex, type RoundChoice } from './game/battle';
 import { chooseCpuCard, chooseCpuDeck, chooseCpuTarget, nextRandom, toCpuView, type CpuLevel } from './game/cpu';
 import { defaultSettings, loadSettings, saveSettings, type TuningSettings } from './game/settings';
 import { Portal } from './portal/Portal';
@@ -615,7 +617,7 @@ function App() {
         <div className="battle-footnote">CPU対戦はログイン中、結果画面でGポイントとミッションの進み具合を保存します。この端末での2人対戦に報酬はありません。</div>
       </section>}
 
-      {screen === 'result' && battle && <section className="result-page panel"><p className="eyebrow">BATTLE RESULT</p><h1>{battle.outcome === 'draw' ? '引き分け！' : `${names[battle.outcome!]}の勝ち！`}</h1><div className="result-life"><LifeBar name={names[0]} life={battle.players[0].life} maxLife={battle.players[0].maxLife} side="self" /><LifeBar name={names[1]} life={battle.players[1].life} maxLife={battle.players[1].maxLife} side="other" /></div>{mode === 'cpu' && account?.economy?.enabled && savedSession() ? <div className="result-note" role="status">{reward ? <>獲得したGポイント：{reward.awarded ?? 0}G。今日のCPU報酬：{reward.daily.cpuRewards} / {account?.economy?.cpuRewardDailyCap ?? 3}回。{reward.completedMissions?.map((item) => ` ミッション達成：${item.label} +${item.reward}G`).join('')}</> : rewardError ? <>報酬の保存に失敗しました：{rewardError} <button type="button" className="button button--ghost" onClick={() => { void reportResult(); }}>もう一度送る</button></> : '報酬を確認中…'}</div> : <p className="result-note">この対戦にGポイント報酬はありません。</p>}<h2>ラウンドの記録</h2><ol className="history-list">{battle.history.map((round: RoundLog) => <li key={round.round}><strong>{round.round}R</strong><span>{getCard(round.cards[0].cardId).name} vs {getCard(round.cards[1].cardId).name}</span><b>{round.winner === null ? 'あいこ' : `${names[round.winner]}の勝ち`}</b><small>{round.lifeAfter[0]} – {round.lifeAfter[1]}</small></li>)}</ol><div className="button-row"><button type="button" className="button button--ghost" onClick={() => setScreen('menu')}>対戦メニューへ</button><button type="button" className="button button--primary" disabled={starting} onClick={() => { void startGame(); }}>もう一度対戦</button></div></section>}
+      {screen === 'result' && battle && <section className="result-page panel"><p className="eyebrow">BATTLE RESULT</p><h1>{battle.outcome === 'draw' ? '引き分け！' : `${names[battle.outcome!]}の勝ち！`}</h1><div className="result-life"><LifeBar name={names[0]} life={battle.players[0].life} maxLife={battle.players[0].maxLife} side="self" /><LifeBar name={names[1]} life={battle.players[1].life} maxLife={battle.players[1].maxLife} side="other" /></div>{mode === 'cpu' && account?.economy?.enabled && savedSession() ? <div className="result-note" role="status">{reward ? <>獲得したGポイント：{reward.awarded ?? 0}G。今日のCPU報酬：{reward.daily.cpuRewards} / {account?.economy?.cpuRewardDailyCap ?? 3}回。{reward.completedMissions?.map((item) => ` ミッション達成：${item.label} +${item.reward}G`).join('')}</> : rewardError ? <>報酬の保存に失敗しました：{rewardError} <button type="button" className="button button--ghost" onClick={() => { void reportResult(); }}>もう一度送る</button></> : '報酬を確認中…'}</div> : <p className="result-note">この対戦にGポイント報酬はありません。</p>}<BattleHistory rounds={battle.history.map(roundRecord)} names={names} /><div className="button-row"><button type="button" className="button button--ghost" onClick={() => setScreen('menu')}>対戦メニューへ</button><button type="button" className="button button--primary" disabled={starting} onClick={() => { void startGame(); }}>もう一度対戦</button></div></section>}
       <footer className="app-footer">Gカード · 対戦</footer>
     </main>
   );

@@ -38,6 +38,7 @@ describe('オンライン対戦の40枚ルール', () => {
     await revealRound(battle, 1, pick(0, cardId, 'a'), pick(0, 'G001', 'b'));
     const pending = await deriveView(battle);
     expect(pending.phase).toBe('target');
+    expect(pending.history ?? []).toHaveLength(0);
     expect(pending.targetRequests?.[0].optional).toBe(true);
     battle.rounds!['1'].choices = { host: JSON.stringify([{ index: -1 }]) };
     const skipped = await deriveView(battle);
@@ -55,6 +56,7 @@ describe('オンライン対戦の40枚ルール', () => {
       const index = number - 1;
       await revealRound(battle, number, pick(index, left[index], `a${number}`), pick(index, right[index], `b${number}`));
       await verify(battle, number);
+      expect((await deriveView(battle)).history).toHaveLength(number);
     }
     expect((await deriveView(battle)).phase).toBe('final');
     battle.final = {
@@ -62,6 +64,17 @@ describe('オンライン対戦の40枚ルール', () => {
       guest: { entries: right.map((cardId) => ({ cardId, trainLevel: 0 })), salt: 'saltB' },
     };
     expect((await deriveView(battle)).phase).toBe('finished');
+  });
+  it('切断決着でも完了したラウンドの記録を残し、記録を状態ハッシュに混ぜない', async () => {
+    const battle = await room(['G001','G002','C008','P003'], ['C008','G001','P003','G002']);
+    await revealRound(battle, 1, pick(0,'G001','a'),pick(0,'C008','b'));
+    const first = await deriveView(battle);
+    expect(first.history?.[0]).toMatchObject({ damageTaken: [0,20], winner: 0 });
+    expect(await stateDigest(first)).toBe(await stateDigest({ ...first, history: [] }));
+    await verify(battle, 1);
+    battle.forfeit = { winnerUid: 'host', loserUid: 'guest', at: 50000 };
+    const ended = await deriveView(battle);
+    expect(ended.phase).toBe('forfeit'); expect(ended.history).toHaveLength(1);
   });
   it('40枚すべての勝利時効果が対象選択と公開を経て解決できる', async () => {
     for (const definition of availableCards) {

@@ -1,6 +1,7 @@
 import { beginRound, choiceRequests, compareTypes, effectOrder, finishRound, requiredPick, shownDamage, type BattleCard, type BattleConfig, type BattleState, type ChoiceRequest, type PlayerIndex, type RoundChoice, type Shield } from '../game/battle';
 import { isFrameId } from '../data/frames';
 import { battleCardDefinition, cardById, getCard, ssrCount, type CardType } from '../data/cards';
+import { roundRecord, type RoundRecord } from '../game/roundRecord';
 
 export type DeckMode = 'sample' | 'owned';
 export type OnlineResult = 'win' | 'draw' | 'loss';
@@ -25,6 +26,7 @@ export interface OnlineRoom {
   receipts?: Record<string, boolean>;
 }
 export interface OnlineView {
+  history?: RoundRecord[];
   phase: 'deck' | 'select' | 'reveal' | 'target' | 'swapReveal' | 'intelReveal' | 'verify' | 'final' | 'finished' | 'forfeit' | 'invalid';
   round: number;
   life: [number, number];
@@ -82,12 +84,13 @@ async function deriveLegacyView(room: OnlineRoom): Promise<OnlineView> {
   const decks = uids.map((uid) => room.decks?.[uid]);
   const types: [CardType[], CardType[]] = [decks[0]?.types ? [...decks[0].types] : [], decks[1]?.types ? [...decks[1].types] : []];
   const ssr: [boolean[], boolean[]] = [decks[0]?.ssr ? [...decks[0].ssr] : [], decks[1]?.ssr ? [...decks[1].ssr] : []];
-  let view: OnlineView = { phase: 'deck', round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null };
+  let view: OnlineView = { phase: 'deck', round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null, history: [] };
   if (room.forfeit) {
     const winner = uids.indexOf(room.forfeit.winnerUid);
     const loser = uids.indexOf(room.forfeit.loserUid);
     if (winner < 0 || loser < 0 || winner === loser) return invalid(view, '不戦勝の情報が正しくありません');
-    return { ...view, phase: 'forfeit', outcome: winner as 0 | 1 };
+    const replay = await deriveLegacyView({ ...room, forfeit: undefined });
+    return { ...view, phase: 'forfeit', outcome: winner as 0 | 1, history: replay.history };
   }
   if (!uids[1] || !decks[0] || !decks[1]) return view;
   if (types.some((list) => list.length !== 4 || list.some((type) => !['rock', 'scissors', 'paper'].includes(type)))) return invalid(view, 'カードの種類が正しくありません');
@@ -112,6 +115,8 @@ async function deriveLegacyView(room: OnlineRoom): Promise<OnlineView> {
     view.reveal = reveal; view.winner = winner;
     const used: [number[], number[]] = [[...view.used[0], reveal[0].index], [...view.used[1], reveal[1].index]];
     const life: [number, number] = [...view.life];
+    const damageTaken: [number, number] = [0, 0], healing: [number, number] = [0, 0];
+    const playedTypes: [CardType, CardType] = [types[0][reveal[0].index], types[1][reveal[1].index]];
     const nextTypes: [CardType[], CardType[]] = [[...types[0]], [...types[1]]];
     const actors = effectOrder(winner, reveal.map((pick) => pick.card), life, room.meta.seed, round);
     if (winner === null) view.events.push(actors.length === 2 ? 'SSR同時発動！' : actors.length === 1 ? 'SSR発動！' : 'あいこ。効果は発動しません。');
@@ -122,10 +127,12 @@ async function deriveLegacyView(room: OnlineRoom): Promise<OnlineView> {
           const definition = getCard(reveal[actor].card.cardId);
           const amount = effect.amount + (definition.type === 'rock' ? (reveal[actor].card.trainLevel + (definition.trainingBonus ?? 0)) * definition.trainingMultiplier : 0);
           life[loser] = Math.max(0, life[loser] - amount);
+          damageTaken[loser] += amount;
           view.events.push(`${amount}ダメージ`);
         } else if (effect.type === 'heal') {
           const amount = Math.min(effect.amount, maxLife[actor] - life[actor]);
           life[actor] += amount;
+          healing[actor] += amount;
           view.events.push(`${amount}回復`);
         } else if (effect.type === 'changeOpponentType') {
           const candidates = [0, 1, 2, 3].filter((index) => !used[loser].includes(index));
@@ -143,7 +150,7 @@ async function deriveLegacyView(room: OnlineRoom): Promise<OnlineView> {
     }
     }
     const outcome = life[0] <= 0 || life[1] <= 0 || round === 4 ? life[0] === life[1] ? 'draw' : life[0] > life[1] ? 0 : 1 : null;
-    view = { ...view, life, types: nextTypes, used, outcome };
+    view = { ...view, life, types: nextTypes, used, outcome, history: [...(view.history || []), { round, cards: [reveal[0].card.cardId, reveal[1].card.cardId], types: playedTypes, winner, damageTaken, healing, lifeAfter: [...life] }] };
     types[0] = nextTypes[0]; types[1] = nextTypes[1];
     const digest = await stateDigest(view);
     if (!record.stateHash?.[uids[0]] || !record.stateHash?.[uids[1]]) return { ...view, phase: 'verify' };
@@ -227,6 +234,7 @@ function advancedSnapshot(state: BattleState, old: OnlineView, known: [Record<nu
       nullified: [state.players[0].hand.filter((card) => card.nullified).map(slotIndex), state.players[1].hand.filter((card) => card.nullified).map(slotIndex)],
     },
     outcome: state.outcome,
+    history: state.history.map(roundRecord),
   };
 }
 function decodeChoices(value: number | string, requests: ChoiceRequest[]): RoundChoice[] {
@@ -256,11 +264,13 @@ async function deriveAdvancedView(room: OnlineRoom): Promise<OnlineView> {
   const types: [CardType[], CardType[]] = [decks[0]?.types ? [...decks[0].types] : [], decks[1]?.types ? [...decks[1].types] : []];
   const ssr: [boolean[], boolean[]] = [decks[0]?.ssr ? [...decks[0].ssr] : [], decks[1]?.ssr ? [...decks[1].ssr] : []];
   const frames = decks.some((deck) => deck?.frames) ? [decks[0]?.frames ?? Array(4).fill(''),decks[1]?.frames ?? Array(4).fill('')] as [string[],string[]] : undefined;
-  let view: OnlineView = { ...(frames ? { frames } : {}), phase: 'deck', round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null };
+  let view: OnlineView = { ...(frames ? { frames } : {}), phase: 'deck', round: 1, life: [...maxLife], maxLife, types, ssr, used: [[], []], events: [], outcome: null, history: [] };
   if (room.forfeit) {
     const winner = uids.indexOf(room.forfeit.winnerUid);
     const loser = uids.indexOf(room.forfeit.loserUid);
-    return winner < 0 || loser < 0 || winner === loser ? invalid(view, '不戦勝の情報が正しくありません') : { ...view, phase: 'forfeit', outcome: winner as PlayerIndex };
+    if (winner < 0 || loser < 0 || winner === loser) return invalid(view, '不戦勝の情報が正しくありません');
+    const replay = await deriveAdvancedView({ ...room, forfeit: undefined });
+    return { ...view, phase: 'forfeit', outcome: winner as PlayerIndex, history: replay.history };
   }
   if (!uids[1] || !decks[0] || !decks[1]) return view;
   if (types.some((list) => list.length !== 4 || list.some((type) => !['rock', 'scissors', 'paper'].includes(type)))) return invalid(view, 'カードの種類が正しくありません');
