@@ -1393,6 +1393,12 @@ function gcAdminDay_(value) {
   return Number.isFinite(date.getTime()) ? new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10) : String(value).slice(0, 10);
 }
 
+function gcAdminDateKey_(value) {
+  if (value instanceof Date) return gcAdminDay_(value);
+  const text = String(value || '');
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(text) && Number.isFinite(Date.parse(text)) ? gcAdminDay_(text) : text;
+}
+
 // A dashboard only needs IDs and dates, never historical answer/reflection text.
 function gcAdminDatedRows_(name, dateColumn) {
   const sheet = gcSheet_(name), count = sheet.getLastRow() - 1;
@@ -1416,14 +1422,14 @@ function gcAdminDashboard_(token) {
   const reflections = gcAdminDatedRows_('ReflectionResponses', 6);
   const logs = gcAdminRows_('PointLog');
   const yesterdayLogins = new Set(logs.filter(function (row) {
-    return row[3] === 'login_bonus' && gcDateKey_(row[4]) === yesterday;
+    return row[3] === 'login_bonus' && gcAdminDateKey_(row[4]) === yesterday;
   }).map(function (row) { return String(row[1]).trim().toLowerCase(); }));
   const studentCount = users.filter(function (row) { return row[1] !== 'admin'; }).length;
   const summarize = function (date) {
     const dayLogs = logs.filter(function (row) { return gcAdminDay_(row[6]) === date; });
     const loginUsers = users.filter(function (row) {
       const email = String(row[0]).trim().toLowerCase();
-      return gcDateKey_(row[10]) === date || (date === yesterday && yesterdayLogins.has(email));
+      return gcAdminDateKey_(row[10]) === date || (date === yesterday && yesterdayLogins.has(email));
     }).map(function (row) {
       return {
         email: String(row[0]).trim().toLowerCase(), role: String(row[1] || ''),

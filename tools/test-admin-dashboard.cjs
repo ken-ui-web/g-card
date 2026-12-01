@@ -15,7 +15,7 @@ const token = call('gcSignSession_', 'teacher@dashboard.example', 'admin', call(
 for (let i=0; i<1000; i++) {
   sheets.get('TestResponses').appendRow(['t'+i,'test','a@dashboard.example',1,'x'.repeat(20000),0,0,0,0,0,'done','2026-10-01T01:00:00Z']);
   sheets.get('ReflectionResponses').appendRow(['r'+i,'lesson','a@dashboard.example','x'.repeat(20000),0,'2026-10-01T01:00:00Z']);
-  sheets.get('PointLog').appendRow(['p'+i,'a@dashboard.example',10,'old','ref',0,'2026-10-01T01:00:00Z']);
+  sheets.get('PointLog').appendRow(['p'+i,'a@dashboard.example',10,'login_bonus',new Date('2026-10-01T00:00:00Z'),0,'2026-10-01T01:00:00Z']);
 }
 const today = '2026-11-30T15:30:00Z', yesterday = '2026-11-30T14:59:00Z';
 for (const [id, at] of [['now',today],['prior',yesterday],['',today]]) {
