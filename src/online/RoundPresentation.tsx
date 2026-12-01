@@ -53,4 +53,3 @@ export function RoundPresentation({ view, side, names, onClose, mode = 'open' }:
     </>}
   </div>;
 }
-
