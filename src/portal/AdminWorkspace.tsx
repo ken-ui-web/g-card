@@ -4,11 +4,9 @@ import { AdminEconomy } from './AdminEconomy';
 import { AdminChristmas } from './AdminChristmas';
 import { AdminTests } from './AdminTests';
 import { LoadingState } from '../components/LoadingState';
+import { cachedDashboard, loadDashboard, type Dashboard, type DashboardDay } from './adminDashboard';
 
 type Tab = 'dashboard' | 'students' | 'tests' | 'economy' | 'exports' | 'events';
-type LoginUser = { email: string; role: string; className: string; number: string; name: string };
-type DashboardDay = { date: string; students: number; logins: number; loginUsers: LoginUser[]; testAttempts: number; reflectionSubmissions: number; pointsIssued: number; pointsSpent: number };
-type Dashboard = Omit<DashboardDay, 'loginUsers'> & { todayLoginUsers: LoginUser[]; yesterday: DashboardDay };
 type Student = { email: string; role: string; className: string; number: string; name: string; gPoint: number; maxLife: number; ownedCount: number; rankingExcluded: boolean; playLimited: boolean };
 type Detail = { student: Student; ownedCards: { ownedId: string; cardId: string; name: string; trainLevel: number; source: string }[]; pointHistory: { delta: number; reason: string; note: string; balanceAfter: number; at: string }[] };
 type ExportPage = { headers: string[]; rows: unknown[][]; total: number; nextCursor: number | null };
@@ -17,15 +15,29 @@ const tableNames = ['Users', 'OwnedCards', 'Cards', 'Packs', 'Decks', 'Tests', '
 const reasonNames: Record<string, string> = { welcome: '初回登録', login_bonus: 'ログイン', login_weekly: '週4日ログイン', buy_card: 'カード購入', train: 'トレーニング', mission: 'ミッション', test_score: 'テスト得点', test_perfect: '満点ボーナス', reflection: '振り返り', battle: '対戦', admin_adjust: '先生による調整' };
 
 function DashboardPanel({ session }: { session: string }) {
-  const [data, setData] = useState<Dashboard | null>(null);
+  const [data, setData] = useState<Dashboard | null>(() => cachedDashboard(session));
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const version = useRef(0);
   const [period, setPeriod] = useState<'today' | 'yesterday'>('today');
   const [showLogins, setShowLogins] = useState(false);
-  const refresh = () => { setError(''); callApi<Dashboard>('adminDashboard', session).then(setData).catch((failure: Error) => setError(failure.message)); };
-  useEffect(() => { refresh(); }, [session]);
+  const refresh = (force = true) => {
+    if (busyRef.current) return;
+    const requestVersion = ++version.current;
+    busyRef.current = true; setBusy(true); setError('');
+    void loadDashboard(session, force).then((result) => { if (version.current === requestVersion) setData(result); })
+      .catch((failure: Error) => { if (version.current === requestVersion) setError(failure.message); })
+      .finally(() => { if (version.current === requestVersion) { busyRef.current = false; setBusy(false); } });
+  };
+  useEffect(() => {
+    ++version.current; busyRef.current = false; setData(cachedDashboard(session)); refresh(false);
+    return () => { ++version.current; busyRef.current = false; };
+  }, [session]);
   const summary: DashboardDay | null = data ? period === 'today' ? { ...data, loginUsers: data.todayLoginUsers } : data.yesterday : null;
   const periodLabel = period === 'today' ? '今日' : '昨日';
-  return <section className="panel admin-stage-panel"><div className="admin-stage-heading"><div><p className="eyebrow">ADMIN DASHBOARD</p><h2>ダッシュボード</h2></div><button className="button button--ghost" onClick={refresh}>更新</button></div>
+  return <section className="panel admin-stage-panel"><div className="admin-stage-heading"><div><p className="eyebrow">ADMIN DASHBOARD</p><h2>ダッシュボード</h2></div><button className="button button--ghost" disabled={busy} onClick={() => refresh(true)}>{busy ? '更新中…' : '更新'}</button></div>
+    {data?.fetchedAt && <p className="admin-stage-note">取得時刻：{new Date(data.fetchedAt).toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</p>}
     <div className="admin-stage-tabs" role="group" aria-label="集計日を選択">
       {(['today', 'yesterday'] as const).map((day) => <button key={day} type="button" className={period === day ? 'is-active' : ''} aria-pressed={period === day} onClick={() => { setPeriod(day); setShowLogins(false); }}>{day === 'today' ? '今日' : '昨日'}</button>)}
     </div>
@@ -38,7 +50,7 @@ function DashboardPanel({ session }: { session: string }) {
       <div className="admin-metric"><small>Gポイント消費</small><strong>−{summary.pointsSpent} G</strong></div>
     </div>
       {showLogins && <div id="admin-day-logins" className="admin-today-logins"><h3>{periodLabel}ログインした利用者</h3>{summary.loginUsers.length ? <div className="learning-table-wrap"><table><thead><tr><th>クラス</th><th>番号</th><th>氏名</th><th>学校メール</th></tr></thead><tbody>{summary.loginUsers.map((user) => <tr key={user.email}><td>{user.role === 'admin' ? '管理者' : user.className || '—'}</td><td>{user.number || '—'}</td><td>{user.name}</td><td>{user.email}</td></tr>)}</tbody></table></div> : <p>{periodLabel}はログインした利用者がいません。</p>}</div>}
-      <p className="admin-stage-note">人数は学校アカウントごとに数えます。振り返りはGカードが受け取った初回提出だけを集計します。</p></> : <LoadingState text="ダッシュボードを読み込み中" />}
+      <p className="admin-stage-note">人数は学校アカウントごとに数えます。振り返りはGカードが受け取った初回提出だけを集計します。</p></> : !error && <LoadingState text="ダッシュボードを読み込み中" />}
     {error && <p role="alert" className="portal-error">{error}</p>}
   </section>;
 }

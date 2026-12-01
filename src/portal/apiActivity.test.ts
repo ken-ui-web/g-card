@@ -1,12 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.resetModules();
 });
 
 describe('GAS通信の進行表示', () => {
+  it('accepts an unrestricted null play limit without retrying it as a network error', async () => {
+    vi.useFakeTimers(); vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas'); vi.resetModules();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: null }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { callApi, getApiActivity } = await import('./api');
+    let value: unknown = 'pending';
+    void callApi('getPlayLimit', 'school-session').then((result) => { value = result; }).catch((error) => { value = error; });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(value).toBeNull(); expect(fetchMock).toHaveBeenCalledTimes(1); expect(getApiActivity()).toHaveLength(0);
+  });
+  it('ends a stalled dashboard request instead of silently retrying for 90 seconds', async () => {
+    vi.useFakeTimers(); vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas'); vi.resetModules();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const fetchMock = vi.fn((_url: string, options: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      options.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { callApi, getApiActivity } = await import('./api');
+    let failure: Error | undefined;
+    void callApi('adminDashboard', 'school-session').catch((error: Error) => { failure = error; });
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect(failure?.message).toContain('ダッシュボード');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getApiActivity()).toHaveLength(0);
+  });
   it('通信中だけ操作を通知し、並行する通信をそれぞれ終了まで追う', async () => {
     vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas');
     vi.resetModules();

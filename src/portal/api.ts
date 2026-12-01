@@ -132,9 +132,13 @@ export async function callApi<T>(action: string, session: string | null, payload
   const finishActivity = beginApiActivity(action);
   try {
   const body = JSON.stringify({ action, session, requestId, payload });
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // A dashboard refresh is read-only and manually retryable. Do not keep the
+  // user waiting through three slow copies of the same historical aggregation.
+  const dashboard = action === 'adminDashboard';
+  const maxAttempts = dashboard ? 1 : 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    const timeout = window.setTimeout(() => controller.abort(), dashboard ? 20000 : 30000);
     try {
       const response = await fetch(gasUrl, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: controller.signal,
@@ -156,14 +160,17 @@ export async function callApi<T>(action: string, session: string | null, payload
         const limit = action === 'getPlayLimit' ? result.data as PlayLimit | null : (result.data as BootstrapData).playLimit ?? null;
         updatePlayLimit(session, limit);
       }
-      const frames = (result.data as { frames?: PlayerFrame[] }).frames;
+      const frames = (result.data as { frames?: PlayerFrame[] } | null)?.frames;
       if (frames?.some((frame) => !frame.noticeSeen) && session) window.dispatchEvent(new CustomEvent('g-card-frame-reward', { detail: { frames, session } }));
       return result.data;
     } catch (failure) {
       const busy = (failure as Error & { code?: string })?.code === 'BUSY';
       const transient = busy || failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'AbortError');
       if (!transient) throw failure;
-      if (attempt === 2) throw busy ? new Error('利用が集中しています。少し待ってからもう一度試してください') : new Error('サーバーと通信できません。接続を確認してもう一度試してください');
+      if (attempt === maxAttempts - 1) {
+        if (dashboard) throw new Error('ダッシュボードを取得できませんでした。少し待って「更新」を押してください。');
+        throw busy ? new Error('利用が集中しています。少し待ってからもう一度試してください') : new Error('サーバーと通信できません。接続を確認してもう一度試してください');
+      }
       await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1) + Math.random() * 350));
     } finally {
       window.clearTimeout(timeout);

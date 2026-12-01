@@ -1388,7 +1388,23 @@ function gcAdminRows_(name) {
 function gcAdminDay_(value) {
   if (!value) return '';
   const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? Utilities.formatDate(date, GC_TZ, 'yyyy-MM-dd') : String(value).slice(0, 10);
+  // All game records use modern Japan time (UTC+9, no DST). Keep this hot
+  // aggregation loop in JavaScript instead of invoking Utilities per row.
+  return Number.isFinite(date.getTime()) ? new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 10) : String(value).slice(0, 10);
+}
+
+// A dashboard only needs IDs and dates, never historical answer/reflection text.
+function gcAdminDatedRows_(name, dateColumn) {
+  const sheet = gcSheet_(name), count = sheet.getLastRow() - 1;
+  if (count <= 0) return [];
+  const ids = sheet.getRange(2, 1, count, 1).getValues();
+  const dates = sheet.getRange(2, dateColumn, count, 1).getValues();
+  const rows = [];
+  ids.forEach(function (id, index) {
+    if (!id[0]) return;
+    const row = []; row[0] = id[0]; row[dateColumn - 1] = dates[index][0]; rows.push(row);
+  });
+  return rows;
 }
 
 function gcAdminDashboard_(token) {
@@ -1396,8 +1412,8 @@ function gcAdminDashboard_(token) {
   const today = gcToday_();
   const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
   const users = gcAdminRows_('Users');
-  const tests = gcAdminRows_('TestResponses');
-  const reflections = gcAdminRows_('ReflectionResponses');
+  const tests = gcAdminDatedRows_('TestResponses', 12);
+  const reflections = gcAdminDatedRows_('ReflectionResponses', 6);
   const logs = gcAdminRows_('PointLog');
   const yesterdayLogins = new Set(logs.filter(function (row) {
     return row[3] === 'login_bonus' && gcDateKey_(row[4]) === yesterday;
