@@ -138,6 +138,7 @@ function gcOnlineSettle_(token, payload) {
     }
     const now = Date.now();
     const last = uids.map(function (uid) { return Number(room.players && room.players[uid] && room.players[uid].lastSeen || room.meta.createdAt || now); });
+    if (!reason && !room.meta.teacherTest && gcSchoolMatchClosed_(Number(room.meta.createdAt), now)) reason = 'cancelled';
     // An already-decided normal result takes priority over any later disconnect.
     if (!reason && room.forfeit) {
       const winner = uids.indexOf(room.forfeit.winnerUid);

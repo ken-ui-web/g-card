@@ -36,6 +36,7 @@ describe('GAS通信の進行表示', () => {
     expect(getApiActivity()).toHaveLength(0);
   });
   it('通信中だけ操作を通知し、並行する通信をそれぞれ終了まで追う', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-02T17:00:00+09:00'));
     vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas');
     vi.resetModules();
     const { callApi, getApiActivity } = await import('./api');

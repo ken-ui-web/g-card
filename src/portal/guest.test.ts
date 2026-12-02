@@ -145,6 +145,7 @@ describe('ゲストの端末内保存', () => {
   });
 
   it('パックも端末内で開封し、GASへの通信をしない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-02T17:00:00+09:00'));
     guestAction('setNickname', { nickname: 'ゲスト' }, crypto.randomUUID());
     const raw = JSON.parse(storage.get('g-card-guest-v1')!) as { gPoint: number };
     raw.gPoint = 500;

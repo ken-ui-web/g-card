@@ -59,6 +59,9 @@ vm.runInContext(fs.readFileSync('gas/OnlineEngine.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineSettlement.gs', 'utf8'), context);
 const call = (name, ...args) => { context.gcBeginRequest_(); return vm.runInContext(name, context)(...args); };
 call('setup');
+// General economy regressions run during a teacher-authorized window, regardless
+// of the wall clock. The separate school-access suite tests the locked window.
+properties.set('GC_SCHOOL_ACCESS', JSON.stringify([{ start: Date.now() - 86400000, end: Date.now() + 86400000 }]));
 assert.equal(sheets.get('Cards').getLastRow(), 44);
 assert.equal(call('gcCardMaster_').filter((card) => !card.text || !card.image || !card.effects.length).length, 0, '40枚すべてに画像と効果を設定する');
 assert.equal(call('gcCardMaster_').find((card) => card.cardId === 'C014').rarity, 'SSR');

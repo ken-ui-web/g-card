@@ -11,3 +11,10 @@
 @keyframes school-permission-appear{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(max-width:480px){.school-permission-dialog{padding:24px 18px}.school-permission-dialog h1{font-size:21px}.school-permission-actions .button{min-width:105px}.school-permission-dialog #school-permission-message{font-size:15px}}
 @media(prefers-reduced-motion:reduce){.school-permission-dialog{animation:none}}
+
+.school-access-closed .panel { padding:clamp(20px,4vw,48px);max-width:850px;margin:40px auto; }
+.admin-school-access { width:min(1080px,calc(100% - 48px)); padding:24px; margin:26px auto; display:grid;gap:16px;border:1px solid #ffd54a; }
+.admin-school-access h2,.admin-school-access p { margin:0 0 10px; }
+.admin-school-access strong { color:#ffdc67; }
+.admin-school-access .button-row { flex-wrap:wrap; }
+@media(max-width:600px) { .admin-school-access { padding:18px; } .admin-school-access .button { flex:1 1 45%;font-size:14px;padding:12px; } }

@@ -2,8 +2,8 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 // Add student-facing changes to this day's list; admin-only changes do not affect it.
 const studentRelease = {
   version: '2.0',
-  date: '12/1',
-  changes: ['授業時間中のログイン時に、先生の許可を確認する案内を表示するようにしました。', '画面表示や対戦準備の通信を減らし、カード一覧とオンライン対戦の動きを軽くしました。', 'オンライン対戦はカードをオープンしてから効果を選べます。対戦後に4ラウンドの勝敗・ダメージを振り返れます。'],
+  date: '12/2',
+  changes: ['平日8:00〜16:00は、ログイン・ログインボーナス・テスト・振り返り報酬を利用できます。対戦などは先生が許可した時間に利用してください。土日と平日の時間外はこれまでどおり遊べます。'],
 } as const;
 
 function BrandContent() {

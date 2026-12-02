@@ -1,3 +1,4 @@
+import { AdminSchoolAccess } from './AdminSchoolAccess';
 import { useEffect, useRef, useState } from 'react';
 import { callApi } from './api';
 import { AdminEconomy } from './AdminEconomy';
@@ -166,6 +167,7 @@ export function AdminWorkspace({ session }: { session: string }) {
     { key: 'tests', label: 'テスト' }, { key: 'economy', label: 'カード・ミッション' }, { key: 'events', label: 'イベント' }, { key: 'exports', label: 'CSV書き出し' },
   ];
   return <><section className="panel admin-stage-nav"><p className="eyebrow">ADMIN</p><h1>管理者メニュー</h1><div className="admin-stage-tabs">{tabs.map((item) => <button key={item.key} type="button" className={tab === item.key ? 'is-active' : ''} aria-pressed={tab === item.key} onClick={() => { if (item.key !== tab && (tab === 'economy' && pendingEconomy || tab === 'events' && pendingEvents) && !window.confirm('保存していない設定変更があります。移動すると変更は消えます。続けますか？')) return; setTab(item.key); }}>{item.label}</button>)}</div></section>
+    <AdminSchoolAccess session={session} />
     {tab === 'dashboard' ? <DashboardPanel session={session} /> : tab === 'students' ? <StudentPanel session={session} /> : tab === 'tests' ? <AdminTests session={session} /> : tab === 'economy' ? <AdminEconomy session={session} onDirtyChange={setPendingEconomy} /> : tab === 'events' ? <AdminChristmas session={session} onDirtyChange={setPendingEvents} /> : <ExportPanel session={session} />}
   </>;
 }

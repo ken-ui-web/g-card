@@ -1,4 +1,5 @@
 import { guestAction } from './guest';
+import { schoolAccessMessage, schoolBlocked, schoolBlockedActions, schoolNow, updateSchoolAccess, updateSchoolRole, type SchoolAccess } from './schoolAccess';
 import { clearPlayLimit, markPlayLimitExpired, updatePlayLimit, type PlayLimit } from './playTime';
 
 export interface ApiError {
@@ -125,8 +126,13 @@ export function saveSession(session: string | null): void {
 }
 
 export async function callApi<T>(action: string, session: string | null, payload: object = {}, requestId: string = crypto.randomUUID()): Promise<T> {
+  if (schoolBlockedActions.has(action) && schoolBlocked(session)) {
+    throw Object.assign(new Error(schoolAccessMessage), { code: 'SCHOOL_TIME_RESTRICTED' });
+  }
   if (isGuest(session)) {
-    return guestAction(action, payload as Record<string, unknown>, requestId) as T;
+    const data = await guestAction(action, payload as Record<string, unknown>, requestId) as T;
+    if (action === 'bootstrap') updateSchoolRole(session!, 'student');
+    return data;
   }
   if (!gasUrl) throw new Error('サーバーの接続先が未設定です');
   const finishActivity = beginApiActivity(action);
@@ -135,10 +141,11 @@ export async function callApi<T>(action: string, session: string | null, payload
   // A dashboard refresh is read-only and manually retryable. Do not keep the
   // user waiting through three slow copies of the same historical aggregation.
   const dashboard = action === 'adminDashboard';
-  const maxAttempts = dashboard ? 1 : 3;
+  const accessCheck = action === 'getSchoolAccess';
+  const maxAttempts = dashboard || accessCheck ? 1 : 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), dashboard ? 20000 : 30000);
+    const timeout = window.setTimeout(() => controller.abort(), accessCheck ? 5000 : dashboard ? 20000 : 30000);
     try {
       const response = await fetch(gasUrl, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: controller.signal,
@@ -150,13 +157,19 @@ export async function callApi<T>(action: string, session: string | null, payload
       if (!result?.ok || result.data === undefined) {
         const error = new Error(result?.error?.message ?? '処理できませんでした') as Error & { code?: string };
         error.code = result?.error?.code;
+        if (error.code === 'SCHOOL_TIME_RESTRICTED') updateSchoolAccess({ serverNow: new Date(schoolNow()).toISOString(), overrideUntil: null });
         if (error.code === 'PLAY_TIME_EXPIRED' && session) markPlayLimitExpired(session);
         throw error;
       }
+      const access = (result.data as { schoolAccess?: SchoolAccess } | null)?.schoolAccess;
+      if (access) updateSchoolAccess(access);
+      if (action === 'getSchoolAccess' || action === 'adminSetSchoolAccess') updateSchoolAccess(result.data as SchoolAccess);
       if (action === 'login') {
-        const login = result.data as { session?: string; playLimit?: PlayLimit | null };
+        const login = result.data as { session?: string; role?: string; playLimit?: PlayLimit | null };
+        if (login.session) updateSchoolRole(login.session, login.role ?? 'student');
         if (login.session) updatePlayLimit(login.session, login.playLimit ?? null);
       } else if ((action === 'bootstrap' || action === 'getBattleMenu' || action === 'getPlayLimit') && session && savedSession() === session) {
+        if (action === 'bootstrap') updateSchoolRole(session, (result.data as BootstrapData).profile.role);
         const limit = action === 'getPlayLimit' ? result.data as PlayLimit | null : (result.data as BootstrapData).playLimit ?? null;
         updatePlayLimit(session, limit);
       }

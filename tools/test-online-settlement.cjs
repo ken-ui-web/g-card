@@ -78,6 +78,18 @@ module.exports = ({ call, context, sheets, token, studentToken, email, student, 
     for (let r = 1; r <= 4; r++) priority.round(r);
     currentRoom.forfeit = { winnerUid: guest, loserUid: host, at: Date.now() };
     assert.equal(priority.settle().result, 'win', '決着済みなら後の切断より通常の勝敗を優先する');
+    const originalClosure = context.gcSchoolMatchClosed_;
+    try {
+      context.gcSchoolMatchClosed_ = () => true;
+      const schoolClosed = fixture();
+      currentRoom.players[guest].lastSeen -= 45000;
+      currentRoom.forfeit = { winnerUid: host, loserUid: guest, at: Date.now() };
+      assert.equal(schoolClosed.settle().reason, 'cancelled', '学校時間の終了では不戦勝を付けない');
+      assert.equal(schoolClosed.logs().length, 0);
+      const decidedBeforeClosure = fixture();
+      for (let r = 1; r <= 4; r++) decidedBeforeClosure.round(r);
+      assert.equal(decidedBeforeClosure.settle().reason, 'normal', '学校時間に切り替わっても決着済みの結果を記録する');
+    } finally { context.gcSchoolMatchClosed_ = originalClosure; }
     const modified = fixture(); modified.round(1);
     currentRoom.rounds[1].reveal[host].card = { ...modified.decks[0][0], trainLevel: 99 };
     for (let r = 2; r <= 4; r++) modified.round(r);

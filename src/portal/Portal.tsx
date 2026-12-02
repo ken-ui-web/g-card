@@ -13,7 +13,6 @@ import { AdminWorkspace } from './AdminWorkspace';
 import { LearningPages } from './LearningPages';
 import { ChristmasBanner, christmasActive } from './ChristmasPage';
 import { HomeRewards } from './HomeRewards';
-import { requestSchoolPermission } from './schoolPermission';
 
 const ChristmasLoginTeaser = lazy(() => import('./ChristmasAnnouncement').then(module => ({ default: module.ChristmasLoginTeaser })));
 const HomeAnnouncement = lazy(() => import('./ChristmasAnnouncement').then(module => ({ default: module.HomeAnnouncement })));
@@ -188,7 +187,6 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
     if (loginAttempt.current) return;
     loginAttempt.current = true;
     try {
-      if (!await requestSchoolPermission()) return;
       setBusy(true); setError('');
       const result = await callApi<LoginResult>('login', null, { idToken: credential });
       clearBootstrapCache(); setBootstrap(null);
@@ -202,7 +200,7 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
   const onGuest = async () => {
     if (loginAttempt.current) return;
     loginAttempt.current = true;
-    try { if (!await requestSchoolPermission()) return; createGuest(); setGuestShopConfig(null); clearBootstrapCache(); setBootstrap(null); saveSession(guestSession); setError(''); setSession(guestSession); }
+    try { createGuest(); setGuestShopConfig(null); clearBootstrapCache(); setBootstrap(null); saveSession(guestSession); setError(''); setSession(guestSession); }
     catch { setError('この端末では保存できません。ブラウザーの保存設定を確認してください。'); }
     finally { loginAttempt.current = false; }
   };

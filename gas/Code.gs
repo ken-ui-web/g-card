@@ -260,7 +260,10 @@ function doPost(event) {
 
 function gcDispatch_(request) {
   if (!request || typeof request.action !== 'string') gcError_('BAD_REQUEST', '操作が指定されていません');
+  gcSchoolGuard_(request);
   switch (request.action) {
+    case 'getSchoolAccess': return gcSchoolAccess_();
+    case 'adminSetSchoolAccess': return gcAdminSetSchoolAccess_(request.session, request.payload || {});
     case 'login': return gcLogin_(request.payload || {});
     case 'bootstrap': return gcBootstrap_(request.session);
     case 'ackTrainingPolicy': return gcAckTrainingPolicy_(request.session, request.payload || {});
@@ -319,6 +322,58 @@ function gcDispatch_(request) {
     case 'adminExportData': return gcAdminExportData_(request.session, request.payload || {});
     default: gcError_('NOT_IMPLEMENTED', 'この機能はまだ利用できません');
   }
+}
+
+// Global school-time authorization lives in Script Properties. Public checks do
+// not read Sheets, acquire a lock or reveal roster data.
+const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','equipFrame'];
+function gcSchoolWindow_(time) {
+  const japan = new Date(time + 9 * 3600000), day = japan.getUTCDay();
+  const minute = japan.getUTCHours() * 60 + japan.getUTCMinutes();
+  return day >= 1 && day <= 5 && minute >= 480 && minute < 960;
+}
+function gcSchoolGrants_() {
+  try { const data = JSON.parse(PropertiesService.getScriptProperties().getProperty('GC_SCHOOL_ACCESS') || '[]'); return Array.isArray(data) ? data : []; }
+  catch (_) { return []; }
+}
+function gcSchoolAccess_() {
+  const now = Date.now();
+  const end = gcSchoolGrants_().reduce(function (value, grant) { return Number(grant.start) <= now && Number(grant.end) > now ? Math.max(value, Number(grant.end)) : value; }, 0);
+  return { serverNow: new Date(now).toISOString(), overrideUntil: end ? new Date(end).toISOString() : null };
+}
+function gcSchoolGuard_(request) {
+  if (GC_SCHOOL_BLOCKED_ACTIONS.indexOf(request.action) < 0 || !gcSchoolWindow_(Date.now()) || gcSchoolAccess_().overrideUntil) return;
+  if (request.session && gcSession_(request.session, false).admin) return;
+  gcError_('SCHOOL_TIME_RESTRICTED', '利用時間外です。利用禁止時間：平日8:00〜16:00（日本時間）。ログイン・ログインボーナス・テスト・振り返り報酬は利用できます。');
+}
+function gcAdminSetSchoolAccess_(token, payload) {
+  gcSession_(token, true);
+  if ([0,15,30,60].indexOf(payload.minutes) < 0) gcError_('BAD_REQUEST', '許可する時間を選んでください');
+  // A separate short lock avoids unrelated event-recovery/Sheets work.
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) gcError_('BUSY', '混み合っています。もう一度試してください');
+  try {
+    const now = Date.now();
+    const grants = gcSchoolGrants_().filter(function (grant) { return Number(grant.end) >= now - 7 * 86400000; });
+    grants.forEach(function (grant) { if (Number(grant.end) > now) grant.end = now; });
+    if (payload.minutes) grants.push({ start: now, end: now + payload.minutes * 60000 });
+    PropertiesService.getScriptProperties().setProperty('GC_SCHOOL_ACCESS', JSON.stringify(grants.slice(-100)));
+    return gcSchoolAccess_();
+  } finally { lock.releaseLock(); }
+}
+
+// Find a school-policy closure during this match. Such a closure must not turn
+// into a disconnect win. Normal, already-decided results still take priority.
+function gcSchoolMatchClosed_(startedAt, now) {
+  if (!Number.isFinite(startedAt) || now < startedAt) return false;
+  const grants = gcSchoolGrants_();
+  const candidates = grants.map(function (grant) { return Number(grant.end); });
+  const japanStart = new Date(startedAt + 9 * 3600000);
+  const first = Date.UTC(japanStart.getUTCFullYear(), japanStart.getUTCMonth(), japanStart.getUTCDate(), -1);
+  for (let time = first; time <= now && time <= first + 8 * 86400000; time += 86400000) candidates.push(time);
+  return candidates.some(function (time) {
+    return time > startedAt && time <= now && gcSchoolWindow_(time) && !grants.some(function (grant) { return Number(grant.start) <= time && Number(grant.end) > time; });
+  });
 }
 
 function gcError_(code, message) {
@@ -498,7 +553,7 @@ function gcLogin_(payload) {
     });
   }
   if (!admin && !String(record.values[4] || '').trim()) gcError_('NAME_REQUIRED', '名簿の氏名が未登録です。先生に伝えてください');
-  return { session: gcSignSession_(email, admin ? 'admin' : 'student', settings), needsNickname: false, role: admin ? 'admin' : 'student', playLimit: admin ? null : gcPlayLimit_(email, settings) };
+  return { session: gcSignSession_(email, admin ? 'admin' : 'student', settings), needsNickname: false, role: admin ? 'admin' : 'student', schoolAccess: gcSchoolAccess_(), playLimit: admin ? null : gcPlayLimit_(email, settings) };
 }
 
 function gcPointLog_(email, delta, reason, refId, balance) {
@@ -712,6 +767,7 @@ function gcBootstrap_(token) {
       profile: { nickname: String(user.name || (identity.admin ? user.nickname || '先生' : '')).trim(), role: identity.admin ? 'admin' : 'student', gPoint: Number(user.gPoint || 0), maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0) },
       needsNickname: false,
       playLimit: identity.playLimit,
+      schoolAccess: gcSchoolAccess_(),
       loginBonus: Object.assign({}, bonus, { dailyAmount: dailyAmount, weeklyBonus: weeklyAmount }),
       trainingPolicyNotice: policy && policy.version === GC_TRAINING_POLICY_VERSION && policy.completed && !policy.acknowledged ? {
         version: policy.version, bonus: policy.bonus, refund: policy.refund,
