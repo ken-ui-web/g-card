@@ -3,7 +3,7 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 const studentRelease = {
   version: '2.0',
   date: '12/2',
-  changes: ['平日8:00〜16:00は、ログイン・ログインボーナス・テスト・振り返り報酬を利用できます。対戦などは先生が許可した時間に利用してください。土日と平日の時間外はこれまでどおり遊べます。'],
+  changes: ['利用時間の案内を調整しました。ログインボーナス・テスト・振り返り報酬は引き続き利用できます。'],
 } as const;
 
 function BrandContent() {

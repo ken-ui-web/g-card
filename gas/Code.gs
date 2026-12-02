@@ -338,26 +338,40 @@ function gcSchoolGrants_() {
 }
 function gcSchoolAccess_() {
   const now = Date.now();
+  const enabled = PropertiesService.getScriptProperties().getProperty('GC_SCHOOL_ACCESS_ENABLED') === '1';
   const end = gcSchoolGrants_().reduce(function (value, grant) { return Number(grant.start) <= now && Number(grant.end) > now ? Math.max(value, Number(grant.end)) : value; }, 0);
-  return { serverNow: new Date(now).toISOString(), overrideUntil: end ? new Date(end).toISOString() : null };
+  // Older clients understand only overrideUntil. Keep those clients usable
+  // while OFF until they reload; this is not a stored timed permission.
+  return { enabled: enabled, serverNow: new Date(now).toISOString(), overrideUntil: !enabled ? new Date(now + 86400000).toISOString() : end ? new Date(end).toISOString() : null };
 }
 function gcSchoolGuard_(request) {
-  if (GC_SCHOOL_BLOCKED_ACTIONS.indexOf(request.action) < 0 || !gcSchoolWindow_(Date.now()) || gcSchoolAccess_().overrideUntil) return;
+  if (GC_SCHOOL_BLOCKED_ACTIONS.indexOf(request.action) < 0 || !gcSchoolWindow_(Date.now())) return;
+  const access = gcSchoolAccess_();
+  if (!access.enabled || access.overrideUntil) return;
   if (request.session && gcSession_(request.session, false).admin) return;
   gcError_('SCHOOL_TIME_RESTRICTED', '利用時間外です。利用禁止時間：平日8:00〜16:00（日本時間）。ログイン・ログインボーナス・テスト・振り返り報酬は利用できます。');
 }
 function gcAdminSetSchoolAccess_(token, payload) {
   gcSession_(token, true);
-  if ([0,15,30,60].indexOf(payload.minutes) < 0) gcError_('BAD_REQUEST', '許可する時間を選んでください');
+  const toggle = Object.prototype.hasOwnProperty.call(payload, 'enabled');
+  if (toggle ? typeof payload.enabled !== 'boolean' || Object.prototype.hasOwnProperty.call(payload, 'minutes') : [0,15,30,60].indexOf(payload.minutes) < 0) gcError_('BAD_REQUEST', '制限のON／OFF、または許可する時間を選んでください');
   // A separate short lock avoids unrelated event-recovery/Sheets work.
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) gcError_('BUSY', '混み合っています。もう一度試してください');
   try {
     const now = Date.now();
+    const properties = PropertiesService.getScriptProperties();
+    const enabled = properties.getProperty('GC_SCHOOL_ACCESS_ENABLED') === '1';
+    if (toggle && enabled === payload.enabled) return gcSchoolAccess_();
+    if (!toggle && !enabled && payload.minutes) gcError_('BAD_REQUEST', '時間制限をONにしてから、一時許可を設定してください');
     const grants = gcSchoolGrants_().filter(function (grant) { return Number(grant.end) >= now - 7 * 86400000; });
     grants.forEach(function (grant) { if (Number(grant.end) > now) grant.end = now; });
-    if (payload.minutes) grants.push({ start: now, end: now + payload.minutes * 60000 });
-    PropertiesService.getScriptProperties().setProperty('GC_SCHOOL_ACCESS', JSON.stringify(grants.slice(-100)));
+    if (!toggle && payload.minutes) grants.push({ start: now, end: now + payload.minutes * 60000 });
+    properties.setProperty('GC_SCHOOL_ACCESS', JSON.stringify(grants.slice(-100)));
+    if (toggle) {
+      properties.setProperty('GC_SCHOOL_ACCESS_ENABLED', payload.enabled ? '1' : '0');
+      properties.setProperty('GC_SCHOOL_ACCESS_ENABLED_SINCE', String(now));
+    }
     return gcSchoolAccess_();
   } finally { lock.releaseLock(); }
 }
@@ -366,13 +380,17 @@ function gcAdminSetSchoolAccess_(token, payload) {
 // into a disconnect win. Normal, already-decided results still take priority.
 function gcSchoolMatchClosed_(startedAt, now) {
   if (!Number.isFinite(startedAt) || now < startedAt) return false;
+  const properties = PropertiesService.getScriptProperties();
+  if (properties.getProperty('GC_SCHOOL_ACCESS_ENABLED') !== '1') return false;
+  const enabledSince = Number(properties.getProperty('GC_SCHOOL_ACCESS_ENABLED_SINCE') || 0);
   const grants = gcSchoolGrants_();
   const candidates = grants.map(function (grant) { return Number(grant.end); });
+  candidates.push(enabledSince);
   const japanStart = new Date(startedAt + 9 * 3600000);
   const first = Date.UTC(japanStart.getUTCFullYear(), japanStart.getUTCMonth(), japanStart.getUTCDate(), -1);
   for (let time = first; time <= now && time <= first + 8 * 86400000; time += 86400000) candidates.push(time);
   return candidates.some(function (time) {
-    return time > startedAt && time <= now && gcSchoolWindow_(time) && !grants.some(function (grant) { return Number(grant.start) <= time && Number(grant.end) > time; });
+    return time >= enabledSince && time > startedAt && time <= now && gcSchoolWindow_(time) && !grants.some(function (grant) { return Number(grant.start) <= time && Number(grant.end) > time; });
   });
 }
 

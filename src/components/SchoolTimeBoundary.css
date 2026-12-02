@@ -18,3 +18,8 @@
 .admin-school-access strong { color:#ffdc67; }
 .admin-school-access .button-row { flex-wrap:wrap; }
 @media(max-width:600px) { .admin-school-access { padding:18px; } .admin-school-access .button { flex:1 1 45%;font-size:14px;padding:12px; } }
+
+.school-access-setting { display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap; }
+.school-access-switch { flex-shrink:0;min-width:170px;border:2px solid #59c99c;background:#14382e;color:#e7fff2; }
+.school-access-switch.is-enabled { border-color:#ffda59;background:#ffda59;color:#102041; }
+.school-access-setting-note { color:#c9dafa; }

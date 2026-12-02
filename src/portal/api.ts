@@ -157,7 +157,7 @@ export async function callApi<T>(action: string, session: string | null, payload
       if (!result?.ok || result.data === undefined) {
         const error = new Error(result?.error?.message ?? '処理できませんでした') as Error & { code?: string };
         error.code = result?.error?.code;
-        if (error.code === 'SCHOOL_TIME_RESTRICTED') updateSchoolAccess({ serverNow: new Date(schoolNow()).toISOString(), overrideUntil: null });
+        if (error.code === 'SCHOOL_TIME_RESTRICTED') updateSchoolAccess({ enabled: true, serverNow: new Date(schoolNow()).toISOString(), overrideUntil: null });
         if (error.code === 'PLAY_TIME_EXPIRED' && session) markPlayLimitExpired(session);
         throw error;
       }

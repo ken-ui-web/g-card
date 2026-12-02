@@ -1,4 +1,4 @@
-export interface SchoolAccess { serverNow: string; overrideUntil: string | null }
+export interface SchoolAccess { enabled: boolean; serverNow: string; overrideUntil: string | null }
 export const schoolAccessMessage = '利用時間外です。平日8:00〜16:00は、ログイン・ログインボーナス・テスト・振り返り報酬のみ利用できます。先生が許可した時間は、ほかの機能も利用できます。';
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 export function schoolRestrictedAt(time = Date.now()): boolean {
@@ -8,7 +8,7 @@ export function schoolRestrictedAt(time = Date.now()): boolean {
   return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(part('weekday')) && minutes >= 480 && minutes < 960;
 }
 export function schoolAccessBlocked(status: SchoolAccess | null, admin: boolean, time = Date.now()): boolean {
-  return !admin && schoolRestrictedAt(time) && !(status?.overrideUntil && Date.parse(status.overrideUntil) > time);
+  return !admin && status?.enabled !== false && schoolRestrictedAt(time) && !(status?.overrideUntil && Date.parse(status.overrideUntil) > time);
 }
 export function schoolRouteAllowed(hash: string): boolean {
   // Match the actual App router; accepting unknown query variants would reach
@@ -30,7 +30,7 @@ export const readSchoolAccess = () => status;
 // Synchronize once, then follow monotonic elapsed time rather than device clock changes.
 export const schoolNow = () => status ? Date.parse(status.serverNow) + performance.now() - receivedAt : Date.now();
 export function updateSchoolAccess(next: SchoolAccess): void {
-  if (!Number.isFinite(Date.parse(next.serverNow)) || next.overrideUntil !== null && !Number.isFinite(Date.parse(next.overrideUntil))) return;
+  if (typeof next.enabled !== 'boolean' || !Number.isFinite(Date.parse(next.serverNow)) || next.overrideUntil !== null && !Number.isFinite(Date.parse(next.overrideUntil))) return;
   if (status && Date.parse(next.serverNow) < Date.parse(status.serverNow)) return;
   status = next; receivedAt = performance.now(); publish();
 }
