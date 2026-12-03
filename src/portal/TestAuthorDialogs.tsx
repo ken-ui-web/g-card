@@ -55,6 +55,7 @@ export function TestImportDialog({ sectionId, capacity, onImport, onClose, initi
     } catch (failure) { setError((failure as Error).message); }
   };
   return <TestAuthorDialog title="問題を一括追加" onClose={onClose}>
+    <p>追加する問題はすべて任意回答です。追加後に「全問を必須にする」や、各問題の「必須」で変更できます。</p>
     {rows === null ? <>
       <div className="test-import-method" role="group" aria-label="問題の取り込み方法">
         <button type="button" aria-pressed={mode === 'excel'} disabled={reading} onClick={() => { setMode('excel'); setError(''); }}>Excelファイル</button>

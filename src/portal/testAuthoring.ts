@@ -8,6 +8,10 @@ export type Question = PaperQuestion & {
   feedbackWrong: string;
 };
 
+export function freshQuestion(sectionId: string): Question {
+  return { questionId: crypto.randomUUID(), sectionId, type: 'single', text: '', options: { choices: ['選択肢1', '選択肢2'] }, answer: null, points: 1, required: false, shuffleOptions: false, feedbackCorrect: '', feedbackWrong: '' };
+}
+
 export const isChoice = (type: string) => ['single', 'multi', 'dropdown'].includes(type);
 const uniqueNonempty = (values: string[]) => values.every((value) => value.trim()) && new Set(values.map((value) => value.trim())).size === values.length;
 const hasSelection = (value: unknown, choices: string[], multi: boolean) => multi
@@ -74,7 +78,7 @@ export function convertImportRow(row: ImportRow, sectionId: string): Omit<Questi
   const question = {
     text: row.text.trim(), type, sectionId, options: choices.length ? { choices } : {},
     answer: type === 'single' ? selected[0] ?? null : selected, points: row.points.trim() ? Number(row.points) : 1,
-    required: true, shuffleOptions: false, feedbackCorrect: '', feedbackWrong: '', imageUrl: '',
+    required: false, shuffleOptions: false, feedbackCorrect: '', feedbackWrong: '', imageUrl: '',
   };
   const issue = questionIssue(question as Question);
   if (issue) throw new Error(issue);

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { TestAuthorDialog, TestImportDialog, TestPreviewDialog } from './TestAuthorDialogs';
 import { TestChoiceEditor } from './TestChoiceEditor';
-import { isChoice, questionIssue, type Question } from './testAuthoring';
+import { freshQuestion, isChoice, questionIssue, type Question } from './testAuthoring';
+import { TestRequiredControls } from './TestRequiredControls';
 import { callApi } from './api';
 import { LoadingState } from '../components/LoadingState';
 import './testAuthor.css';
@@ -14,7 +15,6 @@ type Summary = { count: number; histogram: number[]; responses: { responseId: st
 const labels: Record<string, string> = { single: 'ラジオボタン（1つ選ぶ）', multi: 'チェックボックス（複数選ぶ）', dropdown: 'プルダウン', short: '記述式（短文）', paragraph: '段落（長文・採点なし）', scale: '均等目盛（採点なし）', gridSingle: '選択式グリッド', gridMulti: 'チェックボックスグリッド' };
 const uid = () => crypto.randomUUID();
 function freshTest(): Test { return { testId: uid(), title: '', description: '', sections: [{ sectionId: uid(), title: 'セクション1', description: '' }], settings: { startAt: '', endAt: '', targetClasses: [], attemptLimit: 0, resultRelease: 'immediate', resultDetail: 'score', pointMultiplier: 1, shuffleQuestions: false, resultsPublished: false }, published: false }; }
-function freshQuestion(sectionId: string): Question { return { questionId: uid(), sectionId, type: 'single', text: '', options: { choices: ['選択肢1', '選択肢2'] }, answer: null, points: 1, required: true, shuffleOptions: false, feedbackCorrect: '', feedbackWrong: '' }; }
 function csvCell(value: unknown) { const text = String(value ?? ''); const safe = /^[=+\-@]/.test(text) ? `'${text}` : text; return `"${safe.replace(/"/g, '""')}"`; }
 function downloadCsv(name: string, rows: unknown[][]) { const content = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n'); const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
@@ -70,6 +70,11 @@ export function AdminTests({ session }: { session: string }) {
   const changeTest = (update: Partial<Test>) => { setTest((current) => current ? { ...current, ...update } : current); markDirty(); };
   const changeSettings = (update: Partial<Settings>) => { setTest((current) => current ? { ...current, settings: { ...current.settings, ...update } } : current); markDirty(); };
   const changeQuestion = (index: number, update: Partial<Question>) => { setQuestions((current) => current.map((q, i) => i === index ? { ...q, ...update } : q)); markDirty(); };
+  const changeAllRequired = (required: boolean) => {
+    if (busy || saving || !questions.length || questions.every(q => q.required === required)) return;
+    setQuestions(current => current.map(q => ({ ...q, required })));
+    markDirty(); setMessage(`全${questions.length}問を${required ? '必須' : '任意回答'}に変更しました。`);
+  };
   const save = async (announce = true, published = test?.published) => {
     if (!test || busy || inFlight.current) return;
     const structuralIssue = questions.find((q) => questionIssue(q, false));
@@ -257,7 +262,8 @@ export function AdminTests({ session }: { session: string }) {
               <button type="button" className="test-author-link" disabled={locked || questions.length >= 100} onClick={() => setDialog('import')}>一括貼り付け</button>
               <button type="button" className="button button--primary" disabled={locked || questions.length >= 100} onClick={() => addQuestion()}>＋ 問題を追加</button>
             </div>
-            {locked && <p className="test-author-warning">受験記録のあるテストです。問題を編集するには「テストを複製」を選んでください。</p>}
+            <TestRequiredControls total={questions.length} required={questions.filter(q => q.required).length} disabled={busy || saving} onChange={changeAllRequired} />
+            {locked && <p className="test-author-warning">受験記録のあるテストです。必須・任意は一括変更できます。問題文や配点を編集するには「テストを複製」を選んでください。</p>}
             {!question ? <div className="test-editor-empty">
               <h3>セクションの設定</h3>
               <label>セクション名<input maxLength={120} value={activeSection.title} onChange={(event) => updateSection({ title: event.target.value })} /></label>

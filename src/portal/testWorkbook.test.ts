@@ -29,9 +29,9 @@ describe('Excelテンプレートの取り込み', () => {
     const rows = await parseQuestionWorkbook(file, 3);
     expect(rows.map((row) => row.sourceRow)).toEqual([7, 9, 10]);
     expect(rows.map((row) => convertImportRow(row, 'section'))).toMatchObject([
-      { type: 'single', answer: '47', points: 2 },
-      { type: 'multi', answer: ['キーボード', 'マウス'], points: 0 },
-      { type: 'short', answer: ['CPU', 'cpu'], points: 1 },
+      { type: 'single', answer: '47', points: 2, required: false },
+      { type: 'multi', answer: ['キーボード', 'マウス'], points: 0, required: false },
+      { type: 'short', answer: ['CPU', 'cpu'], points: 1, required: false },
     ]);
     await expect(parseQuestionWorkbook(file, 2)).rejects.toThrow('残り2問');
   });

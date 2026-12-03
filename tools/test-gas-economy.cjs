@@ -317,6 +317,18 @@ const thirdTest = call('gcSubmitTest_', studentToken, { testId, answers: { [sing
 assert.equal(thirdTest.gAwarded, 0, '自己ベストを超えない再受験は付与しない');
 assert.equal(sheets.get('PointLog').rows.filter((row) => row[1] === student && row[3] === 'test_perfect').length, 1, '満点ボーナスは1度だけ');
 assert.throws(() => call('gcAdminSaveTest_', studentToken, { test: testDefinition, questions }), /管理者のみ/);
+// Required/optional changes may be applied even after submissions. They must
+// affect future validation without changing past scores or question content.
+const requiredEditor = call('gcAdminGetTest_', token, { testId });
+const oldTestResponses = JSON.stringify(sheets.get('TestResponses').rows);
+for (const required of [false, true]) {
+  call('gcAdminSaveTest_', token, { test: requiredEditor.test, questions: requiredEditor.questions.map(q => ({ ...q, required })) });
+  assert.ok(call('gcGetTest_', studentToken, { testId }).questions.every(q => q.required === required));
+  assert.equal(JSON.stringify(sheets.get('TestResponses').rows), oldTestResponses, '必須設定の一括変更で過去の回答・得点を変更しない');
+  const validate = () => call('gcAdminPreviewTest_', token, { questions: call('gcAdminGetTest_', token, { testId }).questions, answers: {} });
+  if (required) assert.throws(validate, error => error.code === 'BAD_ANSWER', '必須なら未回答を送信できない');
+  else assert.equal(validate().score, 0, '任意なら未回答を許容し、未回答の得点は0点');
+}
 const externalRoster = book.insertSheet('名簿');
 const externalTopics = book.insertSheet('題材');
 const externalLessons = book.insertSheet('授業');
