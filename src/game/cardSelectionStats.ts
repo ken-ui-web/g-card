@@ -15,7 +15,7 @@ export function cardSelectionStats(card: CardDefinition, trainLevel = card.runti
   if (damageEffect?.type === 'damage' && damage !== null) {
     const hits = damageEffect.hits ?? 1;
     const total = damage * hits;
-    summary = hits > 1 ? `${damage} × ${hits}回 ＝ ${total}ダメージ` : `基本 ${damage}ダメージ`;
+    summary = hits > 1 ? `${damage} × ${hits}回 ＝ ${total}ダメージ` : `${training && trainLevel > 0 ? '育成後' : '基本'} ${damage}ダメージ`;
     compact = `${total}ダメ`;
     if (damageEffect.condition === 'selfLifeLower') {
       const high = total * (damageEffect.multiplierIfCondition ?? 1);

@@ -28,5 +28,5 @@ it('separates fusion from muscle training and explains conditional/non-damage ef
   expect(cardSelectionStats(battleCardDefinition('C016')).note).toContain('げんのう入りなら30');
   expect(cardSelectionStats(battleCardDefinition('P001')).summary).toBe('直接ダメージなし');
   expect(cardSelectionStats(battleCardDefinition('C015')).summary).toBe('相手の残り枚数 × 20ダメージ');
-  expect(cardSelectionStats(battleCardDefinition('G023', 20), 20, defaultSettings).summary).toBe('基本 50ダメージ・HP10回復');
+  expect(cardSelectionStats(battleCardDefinition('G023', 20), 20, defaultSettings).summary).toBe('育成後 50ダメージ・HP10回復');
 });
