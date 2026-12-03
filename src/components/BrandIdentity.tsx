@@ -3,7 +3,7 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 const studentRelease = {
   version: '2.0',
   date: '12/3',
-  changes: ['カード購入を開くと、最初にパックが表示されるようになりました。'],
+  changes: ['カード購入はパックから表示。対戦前に筋トレ値とダメージを確認できます。', '同じテストは1日2回まで。提出で10G、初回満点で追加50G。ミッション報酬も継続します。'],
 } as const;
 
 function BrandContent() {

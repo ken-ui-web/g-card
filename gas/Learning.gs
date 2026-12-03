@@ -1,5 +1,8 @@
 // Code.gs と同じ Apps Script プロジェクトで使う段階7の処理。
 const GC_Q_TYPES = ['single', 'multi', 'dropdown', 'short', 'paragraph', 'scale', 'gridSingle', 'gridMulti'];
+const GC_TEST_DAILY_LIMIT = 2;
+const GC_TEST_PARTICIPATION_G = 10;
+const GC_TEST_FIRST_PERFECT_G = 50;
 
 function gcLearnRows_(name) {
   return gcSheet_(name).getDataRange().getValues().slice(1).filter(function (row) { return row[0]; });
@@ -45,24 +48,29 @@ function gcLearnAvailable_(test, user) {
 function gcLearnReflectionAvailable_(item, user) {
   return item.active && gcLearnClass_(item.targetClasses, user) && gcLearnWindow_(item.startAt, item.endAt);
 }
+function gcLearnAttemptsToday_(responses) {
+  const today = gcAdminDay_(new Date(Date.now()));
+  return responses.filter(function (row) { return gcAdminDay_(row[11]) === today; }).length;
+}
 function gcListTests_(token) {
   const identity = gcSession_(token, false); gcLearningAccess_(identity); const user = gcUserObject_(identity.record); const all = gcLearnResponses_(identity.email, '');
   return gcLearnRows_('Tests').map(gcLearnTest_).filter(function (test) { return test.published && gcLearnClass_(test.settings.targetClasses, user); }).map(function (test) {
     const own = all.filter(function (row) { return row[1] === test.testId; });
-    const limit = Number(test.settings.attemptLimit || 0);
-    return { testId: test.testId, title: test.title, description: test.description, startAt: test.settings.startAt || '', endAt: test.settings.endAt || '', attempts: own.length, attemptLimit: limit, bestScore: own.length ? Math.max.apply(null, own.map(function (row) { return Number(row[7] || 0); })) : null, available: gcLearnAvailable_(test, user) && (!limit || own.length < limit), lastResponseId: own.length ? own[own.length - 1][0] : '' };
+    const attemptsToday = gcLearnAttemptsToday_(own);
+    return { testId: test.testId, title: test.title, description: test.description, startAt: test.settings.startAt || '', endAt: test.settings.endAt || '', attempts: own.length, attemptsToday: attemptsToday, attemptLimit: GC_TEST_DAILY_LIMIT, dailyLimitReached: attemptsToday >= GC_TEST_DAILY_LIMIT, bestScore: own.length ? Math.max.apply(null, own.map(function (row) { return Number(row[7] || 0); })) : null, available: gcLearnAvailable_(test, user) && attemptsToday < GC_TEST_DAILY_LIMIT, lastResponseId: own.length ? own[own.length - 1][0] : '' };
   });
 }
 function gcGetTest_(token, payload) {
   const identity = gcSession_(token, false); gcLearningAccess_(identity); const test = gcLearnTestById_(String(payload.testId || '')); const user = gcUserObject_(identity.record);
   if (!gcLearnAvailable_(test, user)) gcError_('NOT_AVAILABLE', 'このテストは受けられません');
-  const attempts = gcLearnResponses_(identity.email, test.testId).length;
-  if (Number(test.settings.attemptLimit || 0) && attempts >= Number(test.settings.attemptLimit)) gcError_('LIMIT_REACHED', '受験回数の上限です');
+  const own = gcLearnResponses_(identity.email, test.testId);
+  const attemptsToday = gcLearnAttemptsToday_(own);
+  if (attemptsToday >= GC_TEST_DAILY_LIMIT) gcError_('DAILY_TEST_LIMIT', 'このテストは今日は2回受験済みです。日本時間の0時を過ぎると、また受けられます');
   const questions = gcLearnQuestions_(test.testId, false);
   if (!questions.length) gcError_('NOT_AVAILABLE', 'このテストには問題がありません');
   if (test.settings.shuffleQuestions) questions.sort(function () { return Math.random() - .5; });
   questions.forEach(function (q) { if (q.shuffleOptions && Array.isArray(q.options.choices)) q.options.choices.sort(function () { return Math.random() - .5; }); });
-  return { testId: test.testId, title: test.title, description: test.description, sections: test.sections, questions: questions, attemptNo: attempts + 1 };
+  return { testId: test.testId, title: test.title, description: test.description, sections: test.sections, questions: questions, attemptNo: own.length + 1, attemptToday: attemptsToday + 1, dailyAttemptLimit: GC_TEST_DAILY_LIMIT };
 }
 function gcLearnNormalize_(value, options) {
   let text = String(value || '').trim();
@@ -104,14 +112,17 @@ function gcLearnBest_(email, testId) {
   return index < 0 ? null : { sheet: sheet, rowNumber: index + 1, values: rows[index] };
 }
 function gcLearnAward_(identity, user, test, best, score, maxScore, responseId) {
-  const multiplier = Number(test.settings.pointMultiplier === undefined ? 1 : test.settings.pointMultiplier);
-  const candidate = maxScore ? Math.round(score / maxScore * 100 * multiplier) : 0;
-  const delta = Math.max(0, candidate - (best ? Number(best.values[3] || 0) : 0));
-  const firstPerfect = score === maxScore && maxScore > 0 && !(best && best.values[4] === true);
-  const perfect = firstPerfect ? gcNumber_(identity.settings, 'perfectBonus', 50, 0, 100000) : 0;
-  if (delta) { user.gPoint = Number(user.gPoint || 0) + delta; user.totalEarned = Number(user.totalEarned || 0) + delta; gcPointLog_(identity.email, delta, 'test_score', responseId, user.gPoint); }
+  // Keep the legacy bestG column for old records; score improvements no longer
+  // award G. Completed submissions and first-ever perfect scores are separate.
+  const candidate = best ? Number(best.values[3] || 0) : 0;
+  const isPerfect = score === maxScore && maxScore > 0;
+  const firstPerfect = isPerfect && !(best && best.values[4] === true);
+  const perfect = firstPerfect ? GC_TEST_FIRST_PERFECT_G : 0;
+  const participation = GC_TEST_PARTICIPATION_G;
+  user.gPoint = Number(user.gPoint || 0) + participation; user.totalEarned = Number(user.totalEarned || 0) + participation;
+  gcPointLog_(identity.email, participation, 'test_participation', responseId, user.gPoint);
   if (perfect) { user.gPoint = Number(user.gPoint || 0) + perfect; user.totalEarned = Number(user.totalEarned || 0) + perfect; gcPointLog_(identity.email, perfect, 'test_perfect', responseId, user.gPoint); }
-  return { awarded: delta + perfect, candidate: candidate, perfect: perfect, firstPerfect: firstPerfect };
+  return { awarded: participation + perfect, participation: participation, candidate: candidate, perfect: perfect, firstPerfect: firstPerfect, isPerfect: isPerfect };
 }
 function gcLearnUpdateBest_(identity, test, best, score, candidate, perfect, attempts) {
   const row = [identity.email, test.testId, Math.max(best ? Number(best.values[2] || 0) : 0, score), Math.max(best ? Number(best.values[3] || 0) : 0, candidate), Boolean(perfect || best && best.values[4] === true), attempts];
@@ -144,14 +155,15 @@ function gcSubmitTest_(token, payload, requestId) {
     if (test.updatedAt !== paper.updatedAt) gcError_('TEST_CHANGED', 'テストが更新されました。開き直して回答してください');
     const record = gcFindUser_(identity.email); const user = gcUserObject_(record);
     if (!gcLearnAvailable_(test, user)) gcError_('NOT_AVAILABLE', 'このテストは受けられません');
-    if (Number(test.settings.attemptLimit || 0) && own.length >= Number(test.settings.attemptLimit)) gcError_('LIMIT_REACHED', '受験回数の上限です');
+    // Recheck inside the shared lock: two tabs/devices cannot exceed the cap.
+    if (gcLearnAttemptsToday_(own) >= GC_TEST_DAILY_LIMIT) gcError_('DAILY_TEST_LIMIT', 'このテストは今日は2回受験済みです。日本時間の0時を過ぎると、また受けられます');
     const best = gcLearnBest_(identity.email, testId);
     const award = gcLearnAward_(identity, user, test, best, auto, maxScore, id);
-    const response = [id, testId, identity.email, own.length + 1, '', auto, 0, auto, maxScore, award.awarded, 'complete', new Date().toISOString()];
+    const response = [id, testId, identity.email, own.length + 1, '', auto, 0, auto, maxScore, award.awarded, 'complete', new Date(Date.now()).toISOString()];
     gcSheet_('TestResponses').appendRow(response);
     gcChristmasRecord_(identity.email, { kind: 'test', testId: testId, score: auto, maxScore: maxScore });
     gcLearnUpdateBest_(identity, test, best, auto, award.candidate, award.firstPerfect, own.length + 1);
-    const missions = gcAwardMissions_(identity, user, { submit_test: 1, perfect_test: award.firstPerfect ? 1 : 0 });
+    const missions = gcAwardMissions_(identity, user, { submit_test: 1, perfect_test: award.isPerfect ? 1 : 0 });
     user.updatedAt = new Date().toISOString(); gcWriteUser_(record, user);
     const result = gcLearnResult_(identity, test, response);
     if (result.released && test.settings.resultDetail !== 'score') result.details = questions.map(function (q) {
@@ -160,6 +172,7 @@ function gcSubmitTest_(token, payload, requestId) {
       if (test.settings.resultDetail === 'full') { detail.answer = q.answer; detail.feedback = earned === q.points ? q.feedbackCorrect : q.feedbackWrong; }
       return detail;
     });
+    result.rewardBreakdown = { participation: award.participation, firstPerfect: award.perfect };
     result.completedMissions = missions; result.frames = gcFrames_(identity.email); result.christmas = gcChristmasView_(identity.email, false); return result;
   });
 }

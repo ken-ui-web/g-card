@@ -83,7 +83,7 @@ export function effectOrder(winner: RoundWinner, cards: readonly { cardId: strin
   const draw = (Math.imul((seed ^ round) >>> 0, 1664525) + 1013904223) >>> 0;
   return draw % 2 === 0 ? [0, 1] : [1, 0];
 }
-export function finalDamage(card: BattleCard, config: BattleConfig): number | null {
+export function finalDamage(card: Pick<BattleCard, 'cardId' | 'trainLevel'>, config: Pick<BattleConfig, 'damages'>): number | null {
   const definition = battleCardDefinition(card.cardId, card.trainLevel);
   const effect = definition.effects.find((item) => item.type === 'damage');
   if (!effect || effect.type !== 'damage') return null;

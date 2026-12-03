@@ -306,15 +306,14 @@ assert.equal(JSON.stringify(studentPaper).includes('feedback'), false, '受験�
 const firstTestId = id();
 const firstTest = call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'A', [shortId]: 'wrong' } }, firstTestId);
 assert.equal(firstTest.score, 5);
-assert.equal(firstTest.gAwarded, 50);
+assert.equal(firstTest.gAwarded, 10);
 assert.equal(sheets.get('TestResponses').rows[1][4], '', '回答本文はシートへ保存しない');
-assert.equal(call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'A', [shortId]: 'wrong' } }, firstTestId).gAwarded, 50, '同じ送信IDは前回結果を返す');
+assert.equal(call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'A', [shortId]: 'wrong' } }, firstTestId).gAwarded, 10, '同じ送信IDは前回結果を返す');
 assert.equal(sheets.get('TestResponses').rows.length, 2, '同じ送信IDで行を増やさない');
 const secondTest = call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'A', [shortId]: 'ａｂｃ' } }, id());
 assert.equal(secondTest.score, 10);
-assert.equal(secondTest.gAwarded, 100, '自己ベスト差額50Gと初回満点50G');
-const thirdTest = call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'B', [shortId]: 'wrong' } }, id());
-assert.equal(thirdTest.gAwarded, 0, '自己ベストを超えない再受験は付与しない');
+assert.equal(secondTest.gAwarded, 60, '受験10Gと初回満点50G');
+assert.throws(() => call('gcSubmitTest_', studentToken, { testId, answers: { [singleId]: 'B', [shortId]: 'wrong' } }, id()), error => error.code === 'DAILY_TEST_LIMIT', '同じテストの3回目は受け付けない');
 assert.equal(sheets.get('PointLog').rows.filter((row) => row[1] === student && row[3] === 'test_perfect').length, 1, '満点ボーナスは1度だけ');
 assert.throws(() => call('gcAdminSaveTest_', studentToken, { test: testDefinition, questions }), /管理者のみ/);
 // Required/optional changes may be applied even after submissions. They must
@@ -323,7 +322,7 @@ const requiredEditor = call('gcAdminGetTest_', token, { testId });
 const oldTestResponses = JSON.stringify(sheets.get('TestResponses').rows);
 for (const required of [false, true]) {
   call('gcAdminSaveTest_', token, { test: requiredEditor.test, questions: requiredEditor.questions.map(q => ({ ...q, required })) });
-  assert.ok(call('gcGetTest_', studentToken, { testId }).questions.every(q => q.required === required));
+  assert.ok(call('gcAdminGetTest_', token, { testId }).questions.every(q => q.required === required));
   assert.equal(JSON.stringify(sheets.get('TestResponses').rows), oldTestResponses, '必須設定の一括変更で過去の回答・得点を変更しない');
   const validate = () => call('gcAdminPreviewTest_', token, { questions: call('gcAdminGetTest_', token, { testId }).questions, answers: {} });
   if (required) assert.throws(validate, error => error.code === 'BAD_ANSWER', '必須なら未回答を送信できない');
@@ -389,7 +388,7 @@ assert.throws(() => call('gcAdminDashboard_', studentToken), /管理者のみ/, 
 sheets.get('Users').appendRow(['not-today@school.example.jp', 'student', '3-1', '9', '未ログイン', '', 0, 0, 0, 0, '2026-01-01']);
 assert.equal(call('gcAdminDashboard_', token).todayLoginUsers.some((user) => user.name === '未ログイン'), false, '前日のログイン利用者を一覧に含めない');
 sheets.get('Users').deleteRow(sheets.get('Users').getLastRow());
-assert.equal(dashboard.testAttempts, 3, '今日のテスト受験回数を集計する');
+assert.equal(dashboard.testAttempts, 2, '今日のテスト受験回数を集計する');
 assert.equal(dashboard.reflectionSubmissions, 1, '振り返りの初回提出を集計する');
 assert.ok(dashboard.pointsIssued > 0 && dashboard.pointsSpent > 0, '発行と消費を分けて集計する');
 assert.ok(call('gcAdminListStudents_', token).some((user) => user.email === student));
@@ -407,7 +406,7 @@ assert.throws(() => call('gcAdminAdjustPoints_', token, { email: student, delta:
 const detail = call('gcAdminStudentDetail_', token, { email: student });
 assert.ok(detail.pointHistory.some((entry) => entry.reason === 'admin_adjust' && entry.note === '授業内の特別報酬'));
 const exported = call('gcAdminExportData_', token, { table: 'TestResponses', cursor: 0 });
-assert.equal(exported.total, 3);
+assert.equal(exported.total, 2);
 assert.equal(exported.rows[0][4], '', 'CSVにもテスト回答本文を含めない');
 assert.throws(() => call('gcAdminExportData_', studentToken, { table: 'Users' }), /管理者のみ/);
 assert.throws(() => call('gcAdminExportData_', token, { table: 'Unknown' }), /書き出すデータ/);

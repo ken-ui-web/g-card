@@ -6,6 +6,8 @@ import { santaPublicState } from './game/santa';
 import { santaDeck, santaDeckEntries } from './game/santaDecks';
 import { Card } from './components/Card';
 import { BattleDeckDock } from './components/BattleDeckDock';
+import { BattleCardStats } from './components/BattleCardStats';
+import { cardSelectionStats } from './game/cardSelectionStats';
 import { useScrolledPast } from './components/useScrolledPast';
 import { SsrGuide } from './components/SsrGuide';
 import { LoadingState } from './components/LoadingState';
@@ -539,26 +541,26 @@ function App() {
         <div className="battle-deck-slots" aria-label="選択中の4枚">
           {activeSlots.map((id, index) => {
             const item = id ? deckOptionById.get(id) : undefined;
-            const damage = item ? configuredDamage(item.card, settings) : null;
+            const damage = item ? cardSelectionStats(item.card, item.trainLevel, settings).damage : null;
             return <div className={`battle-deck-slot${item?.card.rarity === 'SSR' ? ' deck-card--ssr' : ''}${!item ? ' battle-deck-slot--empty' : ''}`} key={index}>
               <small>{index + 1}枚目</small>
-              {item ? <><Card preview frameId={item.frameId} card={item.card} trainLevel={item.trainLevel} damage={damage === null ? null : damage + item.trainLevel * item.card.trainingMultiplier} width={100} /><strong>{item.card.name}</strong><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
+              {item ? <><Card preview frameId={item.frameId} card={item.card} trainLevel={item.trainLevel} damage={damage} width={100} /><strong>{item.card.name}</strong><BattleCardStats card={item.card} trainLevel={item.trainLevel} config={settings} /><span>{item.card.rarity} · {typeLabels[item.card.type]}</span><button type="button" aria-label={`${item.card.name}を外す`} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>外す</button></> : <span className="battle-deck-slot__empty">空き</span>}
             </div>;
           })}
         </div>
         <div ref={deckDockMarker} className="battle-deck-dock-marker" aria-hidden="true" />
-        <BattleDeckDock visible={deckDockVisible} cards={dockCards} frameIds={activeSlots.map((id) => id ? deckOptionById.get(id)?.frameId : undefined)} busy={starting} busyText="デッキを保存中…" disabled={starting || activeSelection.length !== 4} onStart={() => { void startGame(); }} onRemove={(index) => { const id = activeSlots[index]; if (id) usingOwnedDeck ? toggleOwnedCard(id) : toggleDeckCard(id); }} />
-        <h2 className="battle-deck-subtitle">カードを探す</h2>
+        <BattleDeckDock visible={deckDockVisible} config={settings} cards={dockCards} frameIds={activeSlots.map((id) => id ? deckOptionById.get(id)?.frameId : undefined)} busy={starting} busyText="デッキを保存中…" disabled={starting || activeSelection.length !== 4} onStart={() => { void startGame(); }} onRemove={(index) => { const id = activeSlots[index]; if (id) usingOwnedDeck ? toggleOwnedCard(id) : toggleDeckCard(id); }} />
+        <h2 className="battle-deck-subtitle">カードを探す</h2><p className="battle-stats-note">表示ダメージは育成後の基本値です。相手の防御やほかの効果で変わります。</p>
         <div className="deck-type-tabs" role="group" aria-label="カードの種類">
           {(['all', 'rock', 'scissors', 'paper'] as const).map((type) => <button type="button" key={type} aria-pressed={deckType === type} onClick={() => setDeckType(type)}>{type === 'all' ? 'すべて' : typeLabels[type]}</button>)}
         </div>
         <div className="deck-grid">{visibleDeckOptions.map((item) => {
           const { card } = item;
-          const damage = configuredDamage(card, settings);
+          const damage = cardSelectionStats(card, item.trainLevel, settings).damage;
           const disabled = activeSelection.length === 4 || card.rarity === 'SSR' && ssrCount(activeSelection.map((id) => deckOptionById.get(id)?.card.cardId || '')) >= 1;
           return <button type="button" className={`deck-card ${card.rarity === 'SSR' ? 'deck-card--ssr' : ''}`} key={item.id} disabled={disabled} onClick={() => usingOwnedDeck ? toggleOwnedCard(item.id) : toggleDeckCard(item.id)}>
-            <Card preview frameId={item.frameId} card={card} damage={damage === null ? null : damage + item.trainLevel * card.trainingMultiplier} />
-            <strong>{card.name}{usingOwnedDeck && card.type === 'rock' ? ` · 筋トレ +${item.trainLevel}` : ''}</strong>
+            <Card preview frameId={item.frameId} card={card} trainLevel={item.trainLevel} damage={damage} />
+            <strong>{card.name}</strong><BattleCardStats card={card} trainLevel={item.trainLevel} config={settings} />
             <span>{card.rarity} · {typeLabels[card.type]} · {usingOwnedDeck ? card.text : cardText(card, settings)}</span>
             <small>{disabled ? '入れるには選択中のカードを外す' : 'このカードを入れる'}</small>
           </button>;
