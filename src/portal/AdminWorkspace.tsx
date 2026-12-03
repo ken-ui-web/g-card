@@ -1,4 +1,5 @@
 import { AdminSchoolAccess } from './AdminSchoolAccess';
+import { PeriodAccessPanel } from './PeriodAccessPanel';
 import { useEffect, useRef, useState } from 'react';
 import { callApi } from './api';
 import { AdminEconomy } from './AdminEconomy';
@@ -51,7 +52,8 @@ function DashboardPanel({ session }: { session: string }) {
       <div className="admin-metric"><small>Gポイント消費</small><strong>−{summary.pointsSpent} G</strong></div>
     </div>
       {showLogins && <div id="admin-day-logins" className="admin-today-logins"><h3>{periodLabel}ログインした利用者</h3>{summary.loginUsers.length ? <div className="learning-table-wrap"><table><thead><tr><th>クラス</th><th>番号</th><th>氏名</th><th>学校メール</th></tr></thead><tbody>{summary.loginUsers.map((user) => <tr key={user.email}><td>{user.role === 'admin' ? '管理者' : user.className || '—'}</td><td>{user.number || '—'}</td><td>{user.name}</td><td>{user.email}</td></tr>)}</tbody></table></div> : <p>{periodLabel}はログインした利用者がいません。</p>}</div>}
-      <p className="admin-stage-note">人数は学校アカウントごとに数えます。振り返りはGカードが受け取った初回提出だけを集計します。</p></> : !error && <LoadingState text="ダッシュボードを読み込み中" />}
+      <p className="admin-stage-note">人数は学校アカウントごとに数えます。振り返りはGカードが受け取った初回提出だけを集計します。</p>
+      <PeriodAccessPanel key={summary.date} periods={summary.periodAccess} startedAt={summary.accessTrackingStartedAt} /></> : !error && <LoadingState text="ダッシュボードを読み込み中" />}
     {error && <p role="alert" className="portal-error">{error}</p>}
   </section>;
 }

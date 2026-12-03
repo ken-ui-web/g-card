@@ -1,4 +1,5 @@
 import { guestAction } from './guest';
+import { rememberPeriodAccess, type PeriodAccessReceipt } from './periodAccessState';
 import { schoolAccessMessage, schoolBlocked, schoolBlockedActions, schoolNow, updateSchoolAccess, updateSchoolRole, type SchoolAccess } from './schoolAccess';
 import { clearPlayLimit, markPlayLimitExpired, updatePlayLimit, type PlayLimit } from './playTime';
 
@@ -135,17 +136,18 @@ export async function callApi<T>(action: string, session: string | null, payload
     return data;
   }
   if (!gasUrl) throw new Error('サーバーの接続先が未設定です');
-  const finishActivity = beginApiActivity(action);
+  const accessRecord = action === 'recordPeriodAccess';
+  const finishActivity = accessRecord ? () => {} : beginApiActivity(action);
   try {
   const body = JSON.stringify({ action, session, requestId, payload });
   // A dashboard refresh is read-only and manually retryable. Do not keep the
   // user waiting through three slow copies of the same historical aggregation.
   const dashboard = action === 'adminDashboard';
   const accessCheck = action === 'getSchoolAccess';
-  const maxAttempts = dashboard || accessCheck ? 1 : 3;
+  const maxAttempts = dashboard || accessCheck || accessRecord ? 1 : 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), accessCheck ? 5000 : dashboard ? 20000 : 30000);
+    const timeout = window.setTimeout(() => controller.abort(), accessCheck || accessRecord ? 5000 : dashboard ? 20000 : 30000);
     try {
       const response = await fetch(gasUrl, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: controller.signal,
@@ -161,6 +163,9 @@ export async function callApi<T>(action: string, session: string | null, payload
         if (error.code === 'PLAY_TIME_EXPIRED' && session) markPlayLimitExpired(session);
         throw error;
       }
+      const accessData = result.data as { session?: string; periodAccess?: PeriodAccessReceipt | null } | null;
+      const accessSession = action === 'login' ? accessData?.session : session;
+      if (accessSession) rememberPeriodAccess(accessSession, accessData?.periodAccess);
       const access = (result.data as { schoolAccess?: SchoolAccess } | null)?.schoolAccess;
       if (access) updateSchoolAccess(access);
       if (action === 'getSchoolAccess' || action === 'adminSetSchoolAccess') updateSchoolAccess(result.data as SchoolAccess);

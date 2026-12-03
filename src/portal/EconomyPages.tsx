@@ -102,7 +102,7 @@ export function EconomyFeedbackOverlay({ feedback, onClose }: { feedback: Feedba
 export function EconomyPages({ page, session, data, onState, onRefreshShop }: { page: Page; session: string; data: BootstrapData; onState: (state: EconomyState) => void; onRefreshShop?: () => Promise<unknown> }) {
   const [collectionTab, setCollectionTab] = useState<'deck' | 'catalog' | 'frames' | 'fusion'>(() => new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'fusion' ? 'fusion' : 'deck');
   const [deckTypeTab, setDeckTypeTab] = useState<CardType>('rock');
-  const [shopTab, setShopTab] = useState<'single' | 'pack'>(() => new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'pack' ? 'pack' : 'single');
+  const [shopTab, setShopTab] = useState<'single' | 'pack'>(() => new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'single' ? 'single' : 'pack');
   const [trainingTab, setTrainingTab] = useState<'muscle' | 'run'>('muscle');
   const { markerRef: trainingDockMarker, visible: trainingDockVisible } = useScrolledPast(page === 'training');
   const [previewPack, setPreviewPack] = useState<PackMaster | null>(null);
@@ -128,6 +128,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
   const pageClass = `economy-page${compactCards ? ' economy-page--compact' : ''}`;
 
   useEffect(() => { if (page === 'training') setTrainingTab('muscle'); }, [page]);
+  useEffect(() => { if (page === 'shop') setShopTab(new URLSearchParams(location.hash.split('?')[1]).get('tab') === 'single' ? 'single' : 'pack'); }, [page]);
   useEffect(() => { const stored = readTrainingDraft(session); trainingDraftRef.current = stored; setTrainingDraft(stored); setShowTrainingConfirm(false); }, [session]);
   useEffect(() => {
     setSelected((current) => {

@@ -3,6 +3,7 @@
 const GC_TZ = 'Asia/Tokyo';
 const GC_EVENT_CARD_IDS = ['G023','C018','P019'];
 const GC_HEADERS = {
+  PeriodAccess: ['dateKey', 'email', 'periodKey', 'firstAccessAt'],
   Users: ['email', 'role', 'class', 'number', 'name', 'nickname', 'gPoint', 'runCount', 'totalEarned', 'loginStreak', 'lastLoginDate', 'pityCounter', 'lastDeckJson', 'welcomeGiven', 'createdAt', 'updatedAt', 'trainingPolicyJson'],
   OwnedCards: ['ownedId', 'email', 'cardId', 'trainLevel', 'source', 'acquiredAt', 'soldAt', 'trainingSpent'],
   Cards: ['cardId', 'name', 'type', 'rarity', 'text', 'effects', 'trainingMultiplier', 'image', 'shopPrice', 'inPack', 'active', 'sortOrder', 'flavor', 'trainingBonus'],
@@ -266,6 +267,7 @@ function gcDispatch_(request) {
     case 'adminSetSchoolAccess': return gcAdminSetSchoolAccess_(request.session, request.payload || {});
     case 'login': return gcLogin_(request.payload || {});
     case 'bootstrap': return gcBootstrap_(request.session);
+    case 'recordPeriodAccess': return { periodAccess: gcRecordPeriodAccess_(gcSession_(request.session, false, true)) };
     case 'ackTrainingPolicy': return gcAckTrainingPolicy_(request.session, request.payload || {});
     case 'getPlayLimit': return gcGetPlayLimit_(request.session);
     case 'adminImportRoster': return gcImportRoster_(request.session, request.payload || {});
@@ -507,7 +509,7 @@ function gcSignSession_(email, role, settings) {
   return body + '.' + signature;
 }
 
-function gcSession_(token, requireAdmin) {
+function gcSession_(token, requireAdmin, accessRecordOnly) {
   if (typeof token !== 'string' || token.length > 8192) gcError_('LOGIN_REQUIRED', 'ログインしてください');
   const parts = token.split('.');
   if (parts.length !== 3 || parts[0] !== 'v1') gcError_('LOGIN_REQUIRED', 'ログインしてください');
@@ -527,7 +529,9 @@ function gcSession_(token, requireAdmin) {
   const record = gcFindUser_(email);
   if (!record) gcError_('LOGIN_REQUIRED', 'ログインしてください');
   if (!admin && !String(record.values[4] || '').trim()) gcError_('NAME_REQUIRED', '名簿の氏名が未登録です。先生に伝えてください');
-  const playLimit = admin ? null : gcPlayLimit_(email, settings);
+  // Access telemetry must not start or extend a student's personal play timer.
+  // Only recordPeriodAccess opts out; every game/learning action keeps its check.
+  const playLimit = admin || accessRecordOnly === true ? null : gcPlayLimit_(email, settings);
   if (playLimit && Date.now() >= Date.parse(playLimit.expiresAt)) gcError_('PLAY_TIME_EXPIRED', '本日の利用時間は終了しました。明日また利用できます。');
   return { email: email, admin: admin, record: record, settings: settings, playLimit: playLimit };
 }
@@ -571,7 +575,7 @@ function gcLogin_(payload) {
     });
   }
   if (!admin && !String(record.values[4] || '').trim()) gcError_('NAME_REQUIRED', '名簿の氏名が未登録です。先生に伝えてください');
-  return { session: gcSignSession_(email, admin ? 'admin' : 'student', settings), needsNickname: false, role: admin ? 'admin' : 'student', schoolAccess: gcSchoolAccess_(), playLimit: admin ? null : gcPlayLimit_(email, settings) };
+  return { session: gcSignSession_(email, admin ? 'admin' : 'student', settings), needsNickname: false, role: admin ? 'admin' : 'student', schoolAccess: gcSchoolAccess_(), playLimit: admin ? null : gcPlayLimit_(email, settings), periodAccess: gcRecordPeriodAccess_({ email: email, admin: admin }) };
 }
 
 function gcPointLog_(email, delta, reason, refId, balance) {
@@ -786,6 +790,7 @@ function gcBootstrap_(token) {
       needsNickname: false,
       playLimit: identity.playLimit,
       schoolAccess: gcSchoolAccess_(),
+      periodAccess: gcRecordPeriodAccess_(identity),
       loginBonus: Object.assign({}, bonus, { dailyAmount: dailyAmount, weeklyBonus: weeklyAmount }),
       trainingPolicyNotice: policy && policy.version === GC_TRAINING_POLICY_VERSION && policy.completed && !policy.acknowledged ? {
         version: policy.version, bonus: policy.bonus, refund: policy.refund,
@@ -1487,14 +1492,127 @@ function gcAdminDatedRows_(name, dateColumn) {
   return rows;
 }
 
+// Keep this timetable in sync with src/portal/schoolTime.ts (parity-tested).
+function gcSchoolPeriods_(date) {
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
+  if (weekday === 0 || weekday === 6) return [];
+  const periods = [
+    { label: '朝の学活', start: '08:15', end: '08:30' },
+    { label: '1時間目', start: '08:40', end: '09:30' },
+    { label: '2時間目', start: '09:40', end: '10:30' },
+    { label: '3時間目', start: '10:40', end: '11:30' },
+    { label: '4時間目', start: '11:40', end: '12:30' },
+  ];
+  return periods.concat(weekday === 1 ? [
+    { label: '5時間目', start: '13:35', end: '14:25' },
+    { label: '帰りの学活', start: '14:30', end: '14:40' },
+  ] : [
+    { label: '5時間目', start: '13:45', end: '14:35' },
+    { label: '6時間目', start: '14:45', end: '15:35' },
+    { label: '帰りの学活', start: '15:40', end: '15:50' },
+  ]).map(function (period) { return Object.assign({ key: date + ':' + period.start }, period); });
+}
+
+function gcPeriodAccessIndex_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('GC_PERIOD_ACCESS_INDEX');
+  return raw ? JSON.parse(raw) : { startedAt: null, days: [] };
+}
+
+function gcPeriodAccessRows_(sheet, index, date) {
+  if (!sheet) return [];
+  const position = index.days.findIndex(function (day) { return day.date === date; });
+  if (position < 0) return [];
+  const start = index.days[position].start;
+  const end = position + 1 < index.days.length ? index.days[position + 1].start - 1 : sheet.getLastRow();
+  return end >= start ? sheet.getRange(start, 1, end - start + 1, 4).getValues() : [];
+}
+
+function gcRecordPeriodAccess_(identity) {
+  if (identity.admin) return null;
+  // Fail-safe telemetry: an unavailable log must never prevent login or play.
+  // The client retries quietly; identities and timestamps always come from GAS.
+  let locked = false;
+  const lock = LockService.getScriptLock();
+  try {
+    const now = Date.now();
+    const local = new Date(now + 9 * 3600000).toISOString();
+    const date = local.slice(0, 10), clock = local.slice(11, 16);
+    const period = gcSchoolPeriods_(date).find(function (item) { return clock >= item.start && clock < item.end; });
+    if (!period) return null;
+    const cached = gcCachedResult_(identity.email, 'period-access', period.key);
+    if (cached) return cached;
+    // Use only a short append lock, without the economy transaction/recovery path.
+    if (!lock.tryLock(1000)) return null;
+    locked = true;
+    const repeated = gcCachedResult_(identity.email, 'period-access', period.key);
+    if (repeated) return repeated;
+    let sheet = gcBook_().getSheetByName('PeriodAccess');
+    if (!sheet) {
+      sheet = gcBook_().insertSheet('PeriodAccess');
+      sheet.getRange(1, 1, 1, 4).setValues([GC_HEADERS.PeriodAccess]);
+      sheet.setFrozenRows(1);
+    }
+    const index = gcPeriodAccessIndex_();
+    let day = index.days.find(function (item) { return item.date === date; });
+    if (!day) {
+      // Append-only day boundaries make today's/yesterday's reads independent
+      // of years of history. The small index retains the latest 14 access days.
+      day = { date: date, start: sheet.getLastRow() + 1 };
+      index.days.push(day);
+      index.days = index.days.slice(-14);
+      if (!index.startedAt) index.startedAt = new Date(now).toISOString();
+      PropertiesService.getScriptProperties().setProperty('GC_PERIOD_ACCESS_INDEX', JSON.stringify(index));
+    }
+    const existing = gcPeriodAccessRows_(sheet, index, date).find(function (row) {
+      return row[1] === identity.email && row[2] === period.key;
+    });
+    const at = existing ? new Date(existing[3]).toISOString() : new Date(now).toISOString();
+    if (!existing) {
+      sheet.appendRow([date, identity.email, period.key, at]);
+      SpreadsheetApp.flush();
+    }
+    return gcRememberResult_(identity.email, 'period-access', period.key, { key: period.key, firstAccessAt: at });
+  } catch (_) { return null; }
+  finally { if (locked) lock.releaseLock(); }
+}
+
+function gcAdminPeriodAccess_(date, users, adminEmails, sheet, index) {
+  const periods = gcSchoolPeriods_(date).map(function (period) { return Object.assign({ users: [] }, period); });
+  const students = {};
+  users.forEach(function (row) {
+    const email = String(row[0]).trim().toLowerCase();
+    if (row[1] !== 'admin' && adminEmails.indexOf(email) < 0) students[email] = {
+      email: email, name: String(row[4] || row[5] || '未登録'), className: String(row[2] || ''), number: String(row[3] || ''),
+    };
+  });
+  const seen = {};
+  gcPeriodAccessRows_(sheet, index, date).forEach(function (row) {
+    const period = periods.find(function (item) { return item.key === row[2]; });
+    const student = students[row[1]], at = Date.parse(row[3]);
+    if (!period || !student || !Number.isFinite(at)) return;
+    const key = period.key + ':' + row[1];
+    if (seen[key]) { if (at < Date.parse(seen[key].firstAccessAt)) seen[key].firstAccessAt = new Date(at).toISOString(); return; }
+    const entry = Object.assign({ firstAccessAt: new Date(at).toISOString() }, student);
+    seen[key] = entry;
+    period.users.push(entry);
+  });
+  periods.forEach(function (period) {
+    period.users.sort(function (a, b) { return a.firstAccessAt.localeCompare(b.firstAccessAt) || a.name.localeCompare(b.name, 'ja'); });
+  });
+  return periods;
+}
+
 function gcAdminDashboard_(token) {
-  gcSession_(token, true);
+  const identity = gcSession_(token, true);
   const today = gcToday_();
   const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
   const users = gcAdminRows_('Users');
   const tests = gcAdminDatedRows_('TestResponses', 12);
   const reflections = gcAdminDatedRows_('ReflectionResponses', 6);
   const logs = gcAdminRows_('PointLog');
+  const accessSheet = gcBook_().getSheetByName('PeriodAccess');
+  const accessIndex = gcPeriodAccessIndex_();
+  const adminEmails = gcAdminEmails_(identity.settings);
   const yesterdayLogins = new Set(logs.filter(function (row) {
     return row[3] === 'login_bonus' && gcAdminDateKey_(row[4]) === yesterday;
   }).map(function (row) { return String(row[1]).trim().toLowerCase(); }));
@@ -1516,6 +1634,8 @@ function gcAdminDashboard_(token) {
       students: studentCount,
       logins: loginUsers.length,
       loginUsers: loginUsers,
+      periodAccess: gcAdminPeriodAccess_(date, users, adminEmails, accessSheet, accessIndex),
+      accessTrackingStartedAt: accessIndex.startedAt,
       testAttempts: tests.filter(function (row) { return gcAdminDay_(row[11]) === date; }).length,
       reflectionSubmissions: reflections.filter(function (row) { return gcAdminDay_(row[5]) === date; }).length,
       pointsIssued: dayLogs.reduce(function (sum, row) { return sum + Math.max(0, Number(row[2] || 0)); }, 0),
@@ -1528,6 +1648,8 @@ function gcAdminDashboard_(token) {
     students: current.students,
     logins: current.logins,
     todayLoginUsers: current.loginUsers,
+    periodAccess: current.periodAccess,
+    accessTrackingStartedAt: current.accessTrackingStartedAt,
     testAttempts: current.testAttempts,
     reflectionSubmissions: current.reflectionSubmissions,
     pointsIssued: current.pointsIssued,

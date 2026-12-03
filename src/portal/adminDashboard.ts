@@ -2,7 +2,8 @@ import { callApi } from './api';
 import { japanDay } from './playTime';
 
 export type LoginUser = { email: string; role: string; className: string; number: string; name: string };
-export type DashboardDay = { date: string; students: number; logins: number; loginUsers: LoginUser[]; testAttempts: number; reflectionSubmissions: number; pointsIssued: number; pointsSpent: number };
+export type PeriodAccess = { key: string; label: string; start: string; end: string; users: { email: string; className: string; number: string; name: string; firstAccessAt: string }[] };
+export type DashboardDay = { date: string; students: number; logins: number; loginUsers: LoginUser[]; periodAccess?: PeriodAccess[]; accessTrackingStartedAt?: string | null; testAttempts: number; reflectionSubmissions: number; pointsIssued: number; pointsSpent: number };
 export type Dashboard = Omit<DashboardDay, 'loginUsers'> & { todayLoginUsers: LoginUser[]; yesterday: DashboardDay; fetchedAt?: number };
 
 let cache: { session: string; data: Dashboard; fetchedAt: number } | null = null;

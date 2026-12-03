@@ -6,9 +6,11 @@ import { ApiActivityIndicator } from './components/ApiActivityIndicator';
 import { RewardCelebration } from './components/RewardCelebration';
 import { PlayTimeBoundary } from './components/PlayTimeBoundary';
 import { SchoolTimeBoundary } from './components/SchoolTimeBoundary';
+import { PeriodAccessTracker } from './components/PeriodAccessTracker';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
+    <PeriodAccessTracker />
     <SchoolTimeBoundary>
       <PlayTimeBoundary>
         <App />

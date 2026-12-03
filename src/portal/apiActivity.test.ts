@@ -9,6 +9,19 @@ afterEach(() => {
 });
 
 describe('GAS通信の進行表示', () => {
+  it('records a lesson visit silently, without adding a loading indicator', async () => {
+    vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas'); vi.resetModules();
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    let reply!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { reply = resolve; })));
+    const { callApi, getApiActivity } = await import('./api');
+    const request = callApi('recordPeriodAccess', 'school-session');
+    expect(getApiActivity()).toHaveLength(0);
+    reply(new Response(JSON.stringify({ ok: true, data: { periodAccess: { key: '2026-12-03:08:40', firstAccessAt: '2026-12-02T23:41:00Z' } } }), { status: 200 }));
+    await request; expect(getApiActivity()).toHaveLength(0);
+    const { hasPeriodAccess } = await import('./periodAccessState');
+    expect(hasPeriodAccess('school-session', '2026-12-03:08:40')).toBe(true);
+  });
   it('accepts an unrestricted null play limit without retrying it as a network error', async () => {
     vi.useFakeTimers(); vi.stubEnv('VITE_GAS_URL', 'https://example.invalid/gas'); vi.resetModules();
     vi.stubGlobal('window', { setTimeout, clearTimeout });
