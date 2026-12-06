@@ -342,6 +342,7 @@ function gcAdminSaveTest_(token, payload) {
   const rows = validated.questionRows;
   return gcWithLock_(function () {
     const sheet = gcSheet_('Tests'); const all = sheet.getDataRange().getValues(); const index = all.findIndex(function (row, i) { return i > 0 && row[0] === test.testId; });
+    if (index >= 0 && gcLearnTest_(all[index]).settings.archivedAt) gcError_('TEST_ARCHIVED', 'アーカイブしたテストは、復元してから編集してください');
     if (index >= 0 && gcLearnResponses_('', test.testId).length) {
       const old = gcLearnQuestions_(test.testId, true); const keys = ['questionId', 'sectionId', 'type', 'text', 'imageUrl', 'options', 'answer', 'points'];
       const pick = function (q) { const item = {}; keys.forEach(function (key) { item[key] = q[key]; }); return item; };
@@ -366,12 +367,35 @@ function gcAdminPublishTest_(token, payload) {
     if (index < 0) gcError_('NOT_FOUND', 'テストが見つかりません。一覧を開き直してください');
     const row = rows[index];
     const test = gcLearnTest_(row);
+    if (test.settings.archivedAt) gcError_('TEST_ARCHIVED', 'アーカイブしたテストは、復元してから公開してください');
     if (test.published) return test;
     if (payload.updatedAt !== test.updatedAt) gcError_('TEST_CHANGED', 'テストが変更されました。一覧を開き直して公開設定を確認してください');
     test.published = true;
     gcLearnValidateTest_(test, gcLearnQuestions_(testId, true));
     test.updatedAt = new Date().toISOString();
     sheet.getRange(index + 1, 6, 1, 3).setValues([[true, row[6], test.updatedAt]]);
+    return test;
+  });
+}
+function gcAdminSetTestArchived_(token, payload) {
+  gcSession_(token, true);
+  if (typeof payload.archived !== 'boolean') gcError_('BAD_REQUEST', 'アーカイブの操作を確認してください');
+  const testId = String(payload.testId || '');
+  return gcWithLock_(function () {
+    const sheet = gcSheet_('Tests');
+    const rows = sheet.getDataRange().getValues();
+    const index = rows.findIndex(function (row, i) { return i > 0 && row[0] === testId; });
+    if (index < 0) gcError_('NOT_FOUND', 'テストが見つかりません。一覧を開き直してください');
+    const row = rows[index];
+    const test = gcLearnTest_(row);
+    if (Boolean(test.settings.archivedAt) === payload.archived) return test;
+    if (payload.updatedAt !== test.updatedAt) gcError_('TEST_CHANGED', 'テストが変更されました。一覧を開き直して確認してください');
+
+    test.updatedAt = new Date().toISOString();
+    test.published = false;
+    if (payload.archived) test.settings.archivedAt = test.updatedAt;
+    else delete test.settings.archivedAt;
+    sheet.getRange(index + 1, 5, 1, 4).setValues([[JSON.stringify(test.settings), false, row[6], test.updatedAt]]);
     return test;
   });
 }

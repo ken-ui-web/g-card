@@ -8,7 +8,7 @@ import { LoadingState } from '../components/LoadingState';
 import './testAuthor.css';
 
 type Section = { sectionId: string; title: string; description: string };
-type Settings = { startAt: string; endAt: string; targetClasses: string[]; attemptLimit: number; resultRelease: 'immediate' | 'teacher'; resultDetail: 'score' | 'correctness' | 'full'; pointMultiplier: number; shuffleQuestions: boolean; resultsPublished: boolean };
+type Settings = { startAt: string; endAt: string; targetClasses: string[]; attemptLimit: number; resultRelease: 'immediate' | 'teacher'; resultDetail: 'score' | 'correctness' | 'full'; pointMultiplier: number; shuffleQuestions: boolean; resultsPublished: boolean; archivedAt?: string };
 type Test = { testId: string; title: string; description: string; sections: Section[]; settings: Settings; published: boolean; responses?: number; updatedAt?: string };
 type Summary = { count: number; histogram: number[]; responses: { responseId: string; email: string; className: string; number: string; name: string; attemptNo: number; score: number; maxScore: number; gAwarded: number; submittedAt: string }[] };
 
@@ -20,6 +20,7 @@ function downloadCsv(name: string, rows: unknown[][]) { const content = '\uFEFF'
 
 export function AdminTests({ session }: { session: string }) {
   const [list, setList] = useState<Test[] | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
   const [publicationTarget, setPublicationTarget] = useState<Test | null>(null);
   const [test, setTest] = useState<Test | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -40,6 +41,8 @@ export function AdminTests({ session }: { session: string }) {
   const focusQuestion = useRef(false);
   const dragIndex = useRef<number | null>(null);
   const question = questions.find((item) => item.questionId === activeId);
+  const archivedCount = list?.filter((item) => item.settings.archivedAt).length ?? 0;
+  const visibleTests = list?.filter((item) => Boolean(item.settings.archivedAt) === showArchive);
   const activeSection = test?.sections.find((part) => part.sectionId === (question?.sectionId ?? sectionId)) ?? test?.sections[0];
   const locked = Boolean(test?.responses);
   const orderedQuestions = test?.sections.flatMap((part) => questions.filter((q) => q.sectionId === part.sectionId)) ?? [];
@@ -104,6 +107,11 @@ export function AdminTests({ session }: { session: string }) {
     setBusy(true); setMessage('');
     try {
       const data = await callApi<{ test: Test; questions: Question[] }>('adminGetTest', session, { testId: id });
+      if (data.test.settings.archivedAt) {
+        setList((current) => current?.map((entry) => entry.testId === id ? { ...entry, ...data.test } : entry) ?? null);
+        setShowArchive(true); setMessage('このテストはアーカイブに移動されています。');
+        return;
+      }
       if (copy) duplicate(data.test, data.questions);
       else loadEditor(data.test, data.questions);
     }
@@ -132,9 +140,21 @@ export function AdminTests({ session }: { session: string }) {
     catch (failure) { setMessage((failure as Error).message); }
     finally { setBusy(false); }
   };
-  const showResponses = async () => {
-    if (!test) return; setTab('responses'); setBusy(true);
-    try { setSummary(await callApi<Summary>('adminTestResponses', session, { testId: test.testId })); }
+  const setArchived = async (item: Test, archived: boolean) => {
+    if (busy) return;
+    if (archived && !window.confirm(`「${item.title}」をアーカイブしますか？ 通常の一覧から移動し、生徒の受験受付を停止します。成績は残ります。`)) return;
+    setBusy(true); setMessage('');
+    try {
+      const updated = await callApi<Test>('adminSetTestArchived', session, { testId: item.testId, updatedAt: item.updatedAt, archived });
+      setList((current) => current?.map((entry) => entry.testId === item.testId ? { ...entry, ...updated } : entry) ?? null);
+      setMessage(archived ? `「${updated.title}」をアーカイブしました。` : `「${updated.title}」を通常の一覧に戻しました。再公開する場合は「公開」を押してください。`);
+    } catch (failure) { setMessage((failure as Error).message); }
+    finally { setBusy(false); }
+  };
+  const showResponses = async (item = test) => {
+    if (!item) return;
+    setTab('responses'); setBusy(true); setMessage('');
+    try { setSummary(await callApi<Summary>('adminTestResponses', session, { testId: item.testId })); }
     catch (failure) { setMessage((failure as Error).message); }
     finally { setBusy(false); }
   };
@@ -213,23 +233,33 @@ export function AdminTests({ session }: { session: string }) {
   };
   return <section ref={editor} className="admin-tests panel">
     <header className="test-author-heading">
-      <div><h2>テストの作成・集計</h2>{!test && <p>新しいテストを作成するか、過去のテストを開いてください。</p>}</div>
-      {!test && <button type="button" className="button button--primary" disabled={busy} onClick={() => {
+      <div><h2>テストの作成・集計</h2>{!test && !showArchive && <p>新しいテストを作成するか、過去のテストを開いてください。</p>}</div>
+      {!test && !showArchive && <button type="button" className="button button--primary" disabled={busy} onClick={() => {
         loadEditor(freshTest(), []); markDirty(); setMessage('');
       }}>＋ 新しいテスト</button>}
     </header>
     {!test ? <>
+      <nav className="admin-tests-tabs" aria-label="テストの一覧表示">
+        <button type="button" className={!showArchive ? 'is-active' : ''} aria-pressed={!showArchive} disabled={busy} onClick={() => setShowArchive(false)}>テスト一覧</button>
+        <button type="button" className={showArchive ? 'is-active' : ''} aria-pressed={showArchive} disabled={busy} onClick={() => setShowArchive(true)}>アーカイブ{archivedCount > 0 ? ` (${archivedCount})` : ''}</button>
+      </nav>
       {message && <p role="status" className="economy-message">{message}</p>}
-      <div className="learning-list test-author-list">{list?.map((item) => <article key={item.testId}>
-        <div><strong>{item.title}</strong><small>{item.published ? '公開設定済み' : '下書き'} · 受験 {item.responses ?? 0} 件{Boolean(item.responses) && ' · 削除不可'}</small></div>
+      <div className="learning-list test-author-list">{visibleTests?.map((item) => <article key={item.testId}>
+        <div><strong>{item.title}</strong><small>{showArchive ? 'アーカイブ済み' : item.published ? '公開設定済み' : '下書き'} · 受験 {item.responses ?? 0} 件{!showArchive && Boolean(item.responses) && ' · 削除不可'}</small></div>
         <div className="test-author-actions">
-          <button type="button" className="test-author-link" disabled={busy} onClick={() => { void open(item.testId, true); }}>複製</button>
-          <button type="button" className="button button--ghost" disabled={busy} onClick={() => { void open(item.testId); }}>編集する</button>
-          {!item.published && <button type="button" className="button button--primary" disabled={busy} onClick={() => setPublicationTarget(item)}>公開</button>}
-          <button type="button" className="test-author-link test-author-delete" disabled={busy || Boolean(item.responses)} onClick={() => { void remove(item); }}>削除</button>
+          {showArchive ? <>
+            <button type="button" className="button button--ghost" disabled={busy} onClick={() => { loadEditor(item, []); void showResponses(item); }}>回答・集計</button>
+            <button type="button" className="test-author-link" disabled={busy} onClick={() => { void setArchived(item, false); }}>復元する</button>
+          </> : <>
+            <button type="button" className="test-author-link" disabled={busy} onClick={() => { void open(item.testId, true); }}>複製</button>
+            <button type="button" className="button button--ghost" disabled={busy} onClick={() => { void open(item.testId); }}>編集する</button>
+            {!item.published && <button type="button" className="button button--primary" disabled={busy} onClick={() => setPublicationTarget(item)}>公開</button>}
+            <button type="button" className="test-author-link" disabled={busy} onClick={() => { void setArchived(item, true); }}>アーカイブ</button>
+            <button type="button" className="test-author-link test-author-delete" disabled={busy || Boolean(item.responses)} onClick={() => { void remove(item); }}>削除</button>
+          </>}
         </div>
       </article>)}</div>
-      {list?.length === 0 && <p>テストはまだありません。</p>}
+      {visibleTests?.length === 0 && <p>{showArchive ? 'アーカイブしたテストはありません。' : '一覧に表示するテストはありません。'}</p>}
       {!list && !message && <LoadingState text="テストを読み込み中" />}
       {publicationTarget && <TestAuthorDialog title="公開前の確認" onClose={() => setPublicationTarget(null)}>
         <h3>{publicationTarget.title}</h3>
@@ -238,6 +268,10 @@ export function AdminTests({ session }: { session: string }) {
           <button type="button" className="button button--primary" disabled={busy} onClick={() => { void publishFromList(publicationTarget); }}>この設定で公開する</button>
         </div>
       </TestAuthorDialog>}
+    </> : test.settings.archivedAt ? <>
+      <button type="button" className="test-author-link" disabled={busy} onClick={() => { setTest(null); setMessage(''); }}>← アーカイブへ戻る</button>
+      <h3>{test.title}</h3>
+      {busy ? <LoadingState text="回答を集計中" /> : <TestResponseSummary title={test.title} summary={summary} />}
     </> : <>
       <div className="admin-tests-top">
         <button type="button" className="test-author-link" disabled={busy || saving} onClick={() => {
@@ -329,7 +363,7 @@ export function AdminTests({ session }: { session: string }) {
           </div>
         </div>}
 
-        {tab === 'responses' && <><h3>回答の集計</h3><p>提出 {summary?.count ?? 0} 件。回答本文は保存していません。</p>{summary && <><div className="learning-histogram">{summary.histogram.map((count, i) => <div key={i}><span>{i * 20}～{i === 4 ? 100 : i * 20 + 19}%</span><div><i style={{ width: `${summary.count ? count / summary.count * 100 : 0}%` }} /></div><strong>{count}件</strong></div>)}</div><button className="button button--ghost" onClick={() => downloadCsv(`${test.title}-結果.csv`, [['クラス', '番号', '氏名', 'メール', '回数', '得点', '満点', '獲得G', '受験日時'], ...summary.responses.map((r) => [r.className, r.number, r.name, r.email, r.attemptNo, r.score, r.maxScore, r.gAwarded, r.submittedAt])])}>結果をCSV保存</button><div className="learning-table-wrap"><table><thead><tr><th>クラス</th><th>番号</th><th>氏名</th><th>回</th><th>得点</th><th>獲得G</th></tr></thead><tbody>{summary.responses.map((r) => <tr key={r.responseId}><td>{r.className}</td><td>{r.number}</td><td>{r.name}</td><td>{r.attemptNo}</td><td>{r.score}/{r.maxScore}</td><td>{r.gAwarded}</td></tr>)}</tbody></table></div></>}</>}
+        {tab === 'responses' && <TestResponseSummary title={test.title} summary={summary} />}
         {tab === 'settings' && <div className="admin-tests-settings"><label>公開開始<input type="datetime-local" value={test.settings.startAt ? test.settings.startAt.slice(0, 16) : ''} onChange={(event) => changeSettings({ startAt: event.target.value })} /></label><label>公開終了<input type="datetime-local" value={test.settings.endAt ? test.settings.endAt.slice(0, 16) : ''} onChange={(event) => changeSettings({ endAt: event.target.value })} /></label><label>対象クラス（空欄なら全クラス、複数はカンマ区切り）<input key={test.testId} defaultValue={test.settings.targetClasses.join(', ')} onChange={(event) => changeSettings({ targetClasses: event.target.value.split(/[,、]/).map((x) => x.trim()).filter(Boolean) })} /></label><p className="test-reward-rules">同じテストは1人1日2回まで（日本時間0時にリセット）。提出ごとに10G、各テストで初めて満点を取ると追加50Gです。ミッション報酬も継続します。</p><label>結果の公開<select value={test.settings.resultRelease} onChange={(event) => changeSettings({ resultRelease: event.target.value as Settings['resultRelease'] })}><option value="immediate">送信後すぐ</option><option value="teacher">先生が公開したら</option></select></label>{test.settings.resultRelease === 'teacher' && <label><input type="checkbox" checked={test.settings.resultsPublished} onChange={(event) => changeSettings({ resultsPublished: event.target.checked })} />結果を公開する</label>}<label>生徒に見せる内容<select value={test.settings.resultDetail} onChange={(event) => changeSettings({ resultDetail: event.target.value as Settings['resultDetail'] })}><option value="score">得点のみ</option><option value="correctness">得点と問題別の正誤（送信直後のみ）</option><option value="full">得点・正解・解説（送信直後のみ）</option></select></label><label><input type="checkbox" checked={test.settings.shuffleQuestions} onChange={(event) => changeSettings({ shuffleQuestions: event.target.checked })} />問題の順番をシャッフル</label></div>}
       {tab === 'settings' && test.published && <button type="button" className="button button--ghost" disabled={busy || saving} onClick={() => {
         if (window.confirm('このテストの公開を停止しますか？')) void save(true, false);
@@ -365,4 +399,28 @@ function TestPublicationSettings({ settings, questionSummary }: { settings: Sett
     <div><dt>公開開始</dt><dd>{settings.startAt?.replace('T', ' ') || '確定後すぐ'}</dd></div>
     <div><dt>公開終了</dt><dd>{settings.endAt?.replace('T', ' ') || '期限なし'}</dd></div>
   </dl>;
+}
+
+function TestResponseSummary({ title, summary }: { title: string; summary: Summary | null }) {
+  return <>
+    <h3>回答の集計</h3>
+    {summary && <>
+      <p>提出 {summary.count} 件。回答本文は保存していません。</p>
+      <div className="learning-histogram">{summary.histogram.map((count, index) => <div key={index}>
+        <span>{index * 20}～{index === 4 ? 100 : index * 20 + 19}%</span>
+        <div><i style={{ width: `${summary.count ? count / summary.count * 100 : 0}%` }} /></div>
+        <strong>{count}件</strong>
+      </div>)}</div>
+      <button type="button" className="button button--ghost" onClick={() => downloadCsv(`${title}-結果.csv`, [
+        ['クラス', '番号', '氏名', 'メール', '回数', '得点', '満点', '獲得G', '受験日時'],
+        ...summary.responses.map((r) => [r.className, r.number, r.name, r.email, r.attemptNo, r.score, r.maxScore, r.gAwarded, r.submittedAt]),
+      ])}>結果をCSV保存</button>
+      <div className="learning-table-wrap"><table>
+        <thead><tr><th>クラス</th><th>番号</th><th>氏名</th><th>回</th><th>得点</th><th>獲得G</th></tr></thead>
+        <tbody>{summary.responses.map((r) => <tr key={r.responseId}>
+          <td>{r.className}</td><td>{r.number}</td><td>{r.name}</td><td>{r.attemptNo}</td><td>{r.score}/{r.maxScore}</td><td>{r.gAwarded}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </>}
+  </>;
 }

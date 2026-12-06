@@ -313,6 +313,7 @@ function gcDispatch_(request) {
     case 'adminGetTest': return gcAdminGetTest_(request.session, request.payload || {});
     case 'adminSaveTest': return gcAdminSaveTest_(request.session, request.payload || {});
     case 'adminPublishTest': return gcAdminPublishTest_(request.session, request.payload || {});
+    case 'adminSetTestArchived': return gcAdminSetTestArchived_(request.session, request.payload || {});
     case 'adminPreviewTest': return gcAdminPreviewTest_(request.session, request.payload || {});
     case 'adminDeleteTest': return gcAdminDeleteTest_(request.session, request.payload || {});
     case 'adminTestResponses': return gcAdminTestResponses_(request.session, request.payload || {});
