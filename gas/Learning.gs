@@ -319,9 +319,7 @@ function gcAdminPreviewTest_(token, payload) {
   };
 }
 
-function gcAdminSaveTest_(token, payload) {
-  gcSession_(token, true);
-  const test = payload.test || {}; const questions = payload.questions;
+function gcLearnValidateTest_(test, questions) {
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(String(test.testId || '')) || !Array.isArray(test.sections) || !test.sections.length || test.sections.length > 30 || !Array.isArray(questions) || questions.length > 100) gcError_('BAD_TEST', 'テストの構成を確認してください');
   const title = gcLearnText_(test.title, 120); if (!title) gcError_('BAD_TEST', 'タイトルを入力してください');
   const sections = test.sections.map(function (section) { return { sectionId: String(section.sectionId || ''), title: gcLearnText_(section.title, 120), description: gcLearnText_(section.description, 1000) }; });
@@ -330,9 +328,18 @@ function gcAdminSaveTest_(token, payload) {
   const settings = test.settings || {}; const limit = Number(settings.attemptLimit || 0); const multiplier = Number(settings.pointMultiplier === undefined ? 1 : settings.pointMultiplier);
   if (!Number.isInteger(limit) || limit < 0 || limit > 100 || !Number.isFinite(multiplier) || multiplier < 0 || multiplier > 10 || ['immediate', 'teacher'].indexOf(settings.resultRelease) < 0 || ['score', 'correctness', 'full'].indexOf(settings.resultDetail) < 0 || !Array.isArray(settings.targetClasses) || settings.targetClasses.length > 20) gcError_('BAD_TEST', 'テストの設定を確認してください');
   if (settings.startAt && !Number.isFinite(Date.parse(settings.startAt)) || settings.endAt && !Number.isFinite(Date.parse(settings.endAt))) gcError_('BAD_TEST', '公開期間を確認してください');
+  if (test.published === true && settings.startAt && settings.endAt && Date.parse(settings.startAt) >= Date.parse(settings.endAt)) gcError_('BAD_TEST', '公開終了を公開開始より後にしてください');
   const rows = questions.map(function (q, i) { return gcLearnQuestionRow_(test.testId, q, i, sectionIds, test.published === true); });
   if (test.published === true && !rows.length) gcError_('BAD_TEST', '公開するテストに問題を追加してください');
   const savedSettings = { startAt: String(settings.startAt || ''), endAt: String(settings.endAt || ''), targetClasses: settings.targetClasses.map(String), attemptLimit: limit, resultRelease: settings.resultRelease, resultDetail: settings.resultDetail, pointMultiplier: multiplier, shuffleQuestions: settings.shuffleQuestions === true, resultsPublished: settings.resultsPublished === true };
+  return { title: title, sections: sections, settings: savedSettings, questionRows: rows };
+}
+
+function gcAdminSaveTest_(token, payload) {
+  gcSession_(token, true);
+  const test = payload.test || {}; const questions = payload.questions;
+  const validated = gcLearnValidateTest_(test, questions);
+  const rows = validated.questionRows;
   return gcWithLock_(function () {
     const sheet = gcSheet_('Tests'); const all = sheet.getDataRange().getValues(); const index = all.findIndex(function (row, i) { return i > 0 && row[0] === test.testId; });
     if (index >= 0 && gcLearnResponses_('', test.testId).length) {
@@ -340,12 +347,32 @@ function gcAdminSaveTest_(token, payload) {
       const pick = function (q) { const item = {}; keys.forEach(function (key) { item[key] = q[key]; }); return item; };
       if (JSON.stringify(questions.map(pick)) !== JSON.stringify(old.map(pick))) gcError_('TEST_LOCKED', '受験済みのテストの問題は変更できません。複製して作成してください');
     }
-    const now = new Date().toISOString(); const row = [test.testId, gcLearnSafeCell_(title), gcLearnSafeCell_(gcLearnText_(test.description, 2000)), JSON.stringify(sections), JSON.stringify(savedSettings), test.published === true, index >= 0 ? all[index][6] : now, now];
+    const now = new Date().toISOString(); const row = [test.testId, gcLearnSafeCell_(validated.title), gcLearnSafeCell_(gcLearnText_(test.description, 2000)), JSON.stringify(validated.sections), JSON.stringify(validated.settings), test.published === true, index >= 0 ? all[index][6] : now, now];
     if (index >= 0) sheet.getRange(index + 1, 1, 1, 8).setValues([row]); else sheet.appendRow(row);
     const qSheet = gcSheet_('Questions'); const oldRows = qSheet.getDataRange().getValues();
     for (let i = oldRows.length - 1; i >= 1; i--) if (oldRows[i][0] === test.testId) qSheet.deleteRow(i + 1);
     if (rows.length) qSheet.getRange(qSheet.getLastRow() + 1, 1, rows.length, 14).setValues(rows);
-    return { testId: test.testId, saved: true };
+    return { testId: test.testId, saved: true, updatedAt: now };
+  });
+}
+
+function gcAdminPublishTest_(token, payload) {
+  gcSession_(token, true);
+  const testId = String(payload.testId || '');
+  return gcWithLock_(function () {
+    const sheet = gcSheet_('Tests');
+    const rows = sheet.getDataRange().getValues();
+    const index = rows.findIndex(function (row, i) { return i > 0 && row[0] === testId; });
+    if (index < 0) gcError_('NOT_FOUND', 'テストが見つかりません。一覧を開き直してください');
+    const row = rows[index];
+    const test = gcLearnTest_(row);
+    if (test.published) return test;
+    if (payload.updatedAt !== test.updatedAt) gcError_('TEST_CHANGED', 'テストが変更されました。一覧を開き直して公開設定を確認してください');
+    test.published = true;
+    gcLearnValidateTest_(test, gcLearnQuestions_(testId, true));
+    test.updatedAt = new Date().toISOString();
+    sheet.getRange(index + 1, 6, 1, 3).setValues([[true, row[6], test.updatedAt]]);
+    return test;
   });
 }
 function gcAdminDeleteTest_(token, payload) {

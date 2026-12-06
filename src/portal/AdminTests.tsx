@@ -9,7 +9,7 @@ import './testAuthor.css';
 
 type Section = { sectionId: string; title: string; description: string };
 type Settings = { startAt: string; endAt: string; targetClasses: string[]; attemptLimit: number; resultRelease: 'immediate' | 'teacher'; resultDetail: 'score' | 'correctness' | 'full'; pointMultiplier: number; shuffleQuestions: boolean; resultsPublished: boolean };
-type Test = { testId: string; title: string; description: string; sections: Section[]; settings: Settings; published: boolean; responses?: number };
+type Test = { testId: string; title: string; description: string; sections: Section[]; settings: Settings; published: boolean; responses?: number; updatedAt?: string };
 type Summary = { count: number; histogram: number[]; responses: { responseId: string; email: string; className: string; number: string; name: string; attemptNo: number; score: number; maxScore: number; gAwarded: number; submittedAt: string }[] };
 
 const labels: Record<string, string> = { single: 'ラジオボタン（1つ選ぶ）', multi: 'チェックボックス（複数選ぶ）', dropdown: 'プルダウン', short: '記述式（短文）', paragraph: '段落（長文・採点なし）', scale: '均等目盛（採点なし）', gridSingle: '選択式グリッド', gridMulti: 'チェックボックスグリッド' };
@@ -20,6 +20,7 @@ function downloadCsv(name: string, rows: unknown[][]) { const content = '\uFEFF'
 
 export function AdminTests({ session }: { session: string }) {
   const [list, setList] = useState<Test[] | null>(null);
+  const [publicationTarget, setPublicationTarget] = useState<Test | null>(null);
   const [test, setTest] = useState<Test | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [tab, setTab] = useState<'questions' | 'responses' | 'settings'>('questions');
@@ -87,13 +88,14 @@ export function AdminTests({ session }: { session: string }) {
     setSaving(true);
     if (announce) setMessage('');
     try {
-      await callApi('adminSaveTest', session, { test: next, questions });
+      const { updatedAt } = await callApi<{ updatedAt?: string }>('adminSaveTest', session, { test: next, questions });
+      const saved = { ...next, updatedAt };
       if (revision.current === sentRevision) setDirty(false);
       if (test.published !== next.published) setTest((current) => current ? { ...current, published: next.published } : current);
       if (announce) setMessage(next.published !== test.published ? next.published ? '生徒に公開しました。' : '公開を停止しました。' : '保存しました。');
       setList((current) => current?.some((item) => item.testId === next.testId)
-        ? current.map((item) => item.testId === next.testId ? { ...item, ...next } : item)
-        : [next, ...(current ?? [])]);
+        ? current.map((item) => item.testId === saved.testId ? { ...item, ...saved } : item)
+        : [saved, ...(current ?? [])]);
     }
     catch (failure) { setMessage((failure as Error).message); }
     finally { inFlight.current = false; setSaving(false); }
@@ -108,10 +110,25 @@ export function AdminTests({ session }: { session: string }) {
     catch (failure) { setMessage((failure as Error).message); }
     finally { setBusy(false); }
   };
-  const remove = async () => {
-    if (!test || !window.confirm(`「${test.title}」を削除しますか？`)) return;
-    setBusy(true);
-    try { await callApi('adminDeleteTest', session, { testId: test.testId }); setTest(null); setList(await callApi<Test[]>('adminListTests', session)); setMessage('削除しました。'); }
+  const publishFromList = async (item: Test) => {
+    if (busy) return;
+    setPublicationTarget(null); setBusy(true); setMessage('');
+    try {
+      const published = await callApi<Test>('adminPublishTest', session, { testId: item.testId, updatedAt: item.updatedAt });
+      setList((current) => current?.map((entry) => entry.testId === item.testId ? { ...entry, ...published } : entry) ?? null);
+      setMessage(`「${published.title}」を公開設定にしました。`);
+    } catch (failure) { setMessage((failure as Error).message); }
+    finally { setBusy(false); }
+  };
+  const remove = async (item: Test) => {
+    if (busy || inFlight.current || item.responses || !window.confirm(`「${item.title}」を削除しますか？ 削除したテストは元に戻せません。`)) return;
+    setBusy(true); setMessage('');
+    try {
+      await callApi('adminDeleteTest', session, { testId: item.testId });
+      setTest(null); setDirty(false);
+      setList((current) => current?.filter((entry) => entry.testId !== item.testId) ?? null);
+      setMessage(`「${item.title}」を削除しました。`);
+    }
     catch (failure) { setMessage((failure as Error).message); }
     finally { setBusy(false); }
   };
@@ -202,15 +219,25 @@ export function AdminTests({ session }: { session: string }) {
       }}>＋ 新しいテスト</button>}
     </header>
     {!test ? <>
+      {message && <p role="status" className="economy-message">{message}</p>}
       <div className="learning-list test-author-list">{list?.map((item) => <article key={item.testId}>
-        <div><strong>{item.title}</strong><small>{item.published ? '公開設定済み' : '下書き'} · 受験 {item.responses ?? 0} 件</small></div>
+        <div><strong>{item.title}</strong><small>{item.published ? '公開設定済み' : '下書き'} · 受験 {item.responses ?? 0} 件{Boolean(item.responses) && ' · 削除不可'}</small></div>
         <div className="test-author-actions">
           <button type="button" className="test-author-link" disabled={busy} onClick={() => { void open(item.testId, true); }}>複製</button>
           <button type="button" className="button button--ghost" disabled={busy} onClick={() => { void open(item.testId); }}>編集する</button>
+          {!item.published && <button type="button" className="button button--primary" disabled={busy} onClick={() => setPublicationTarget(item)}>公開</button>}
+          <button type="button" className="test-author-link test-author-delete" disabled={busy || Boolean(item.responses)} onClick={() => { void remove(item); }}>削除</button>
         </div>
       </article>)}</div>
       {list?.length === 0 && <p>テストはまだありません。</p>}
-      {(!list && !message || busy) && <LoadingState text="テストを読み込み中" />}
+      {!list && !message && <LoadingState text="テストを読み込み中" />}
+      {publicationTarget && <TestAuthorDialog title="公開前の確認" onClose={() => setPublicationTarget(null)}>
+        <h3>{publicationTarget.title}</h3>
+        <TestPublicationSettings settings={publicationTarget.settings} />
+        <div className="test-author-actions">
+          <button type="button" className="button button--primary" disabled={busy} onClick={() => { void publishFromList(publicationTarget); }}>この設定で公開する</button>
+        </div>
+      </TestAuthorDialog>}
     </> : <>
       <div className="admin-tests-top">
         <button type="button" className="test-author-link" disabled={busy || saving} onClick={() => {
@@ -309,7 +336,7 @@ export function AdminTests({ session }: { session: string }) {
       }}>公開を停止する</button>}
       <footer className="test-author-actions test-author-footer">
         <button type="button" className="test-author-link" disabled={busy || saving} onClick={() => duplicate(test, questions)}>テストを複製</button>
-        <button type="button" className="test-author-link" disabled={busy || saving || locked} onClick={() => { void remove(); }}>テストを削除</button>
+        <button type="button" className="test-author-link" disabled={busy || saving || locked} onClick={() => { void remove(test); }}>テストを削除</button>
       </footer>
       {test.published && !dirty && <label>生徒向けのテストリンク<input readOnly value={`${window.location.origin}${window.location.pathname}#/tests?testId=${encodeURIComponent(test.testId)}`} onFocus={(event) => event.currentTarget.select()} /></label>}
       {(dialog === 'import' || dialog === 'excel') && activeSection && <TestImportDialog initialMode={dialog === 'excel' ? 'excel' : 'paste'} sectionId={activeSection.sectionId} capacity={100 - questions.length} onClose={() => setDialog(null)} onImport={(entries) => {
@@ -318,12 +345,7 @@ export function AdminTests({ session }: { session: string }) {
       {dialog === 'preview' && previewPaper && <TestPreviewDialog session={session} paper={previewPaper} questions={orderedQuestions} onClose={() => setDialog(null)} />}
       {dialog === 'publish' && <TestAuthorDialog title="公開前の確認" onClose={() => setDialog(null)}>
         <h3>{test.title || '無題のテスト'}</h3>
-        <dl className="test-publication-summary">
-          <div><dt>問題数・満点</dt><dd>{questions.length}問 · {maxScore}点</dd></div>
-          <div><dt>対象</dt><dd>{test.settings.targetClasses.join('、') || '全クラス'}</dd></div>
-          <div><dt>公開開始</dt><dd>{test.settings.startAt.replace('T', ' ') || '保存後すぐ'}</dd></div>
-          <div><dt>公開終了</dt><dd>{test.settings.endAt.replace('T', ' ') || '期限なし'}</dd></div>
-        </dl>
+        <TestPublicationSettings settings={test.settings} questionSummary={`${questions.length}問 · ${maxScore}点`} />
         {publicationIssue && <p className="test-author-warning" role="alert">{publicationIssue}</p>}
         <div className="test-author-actions">
           {publicationIssue && firstIssue && <button type="button" className="button button--ghost" onClick={() => { setDialog(null); setTab('questions'); selectQuestion(firstIssue); }}>問題を確認</button>}
@@ -332,6 +354,15 @@ export function AdminTests({ session }: { session: string }) {
       </TestAuthorDialog>}
     </>}
 
-    {message && <p role="status" className="economy-message">{message}</p>}
+    {test && message && <p role="status" className="economy-message">{message}</p>}
   </section>;
+}
+
+function TestPublicationSettings({ settings, questionSummary }: { settings: Settings; questionSummary?: string }) {
+  return <dl className="test-publication-summary">
+    {questionSummary && <div><dt>問題数・満点</dt><dd>{questionSummary}</dd></div>}
+    <div><dt>対象</dt><dd>{settings.targetClasses?.join('、') || '全クラス'}</dd></div>
+    <div><dt>公開開始</dt><dd>{settings.startAt?.replace('T', ' ') || '確定後すぐ'}</dd></div>
+    <div><dt>公開終了</dt><dd>{settings.endAt?.replace('T', ' ') || '期限なし'}</dd></div>
+  </dl>;
 }
