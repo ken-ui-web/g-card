@@ -31,7 +31,7 @@
   font-weight: 700;
   letter-spacing: .035em;
 }
-.tower-shell > :is(.app-header, .tower-preview, .tower-intro, .tower-landing, .battle-page) {
+.tower-shell > :is(.app-header, .tower-preview, .tower-intro, .tower-landing, .tower-challenge-screen, .battle-page) {
   width: min(var(--tower-content-width), 100% - clamp(20px, 4vw, 48px));
   margin-inline: auto;
 }
@@ -39,6 +39,8 @@
 .tower-shell .tower-header { min-height: 58px; height: auto; padding: .55rem .25rem; border-color: #97835477; }
 .tower-header .brand-identity__details { display: none; }
 .tower-header .brand-identity img { width: clamp(112px, 14vw, 180px); }
+.tower-header-brand { display: flex; align-items: center; gap: .95rem; }
+.tower-header-brand > span { border-inline-start: 1px solid #c5a4688a; padding-inline-start: .95rem; color: #fff2d0; font: 700 1rem var(--tower-display-font); }
 .tower-header nav { gap: .45rem; }
 .tower-header nav :is(.text-link, .sound-toggle) { min-height: 36px; padding: .5rem .95rem; text-align: center; }
 .tower-header nav :is(.text-link, .sound-toggle), .tower-panel .button--ghost {
@@ -189,19 +191,156 @@
   font-size: clamp(1rem, 1.65vw, 1.43rem);
 }
 
-.tower-toolbar, .tower-opponent { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.tower-toolbar h2, .tower-opponent h2 { margin-block: .2rem; }
-.tower-opponent { justify-content: flex-start; margin-bottom: 1rem; }
-.tower-opponent > img { width: clamp(80px, 15vw, 152px); height: clamp(116px, 19vw, 206px); object-fit: contain; }
-.tower-opponent > .portal-icon { width: clamp(75px, 15vw, 145px); height: auto; color: #e9c85c; }
-.tower-run-decks, .tower-deck-slots { display: grid; gap: .55rem; margin-block: .65rem 1rem; }
-.tower-run-decks article, .tower-slot { border: 1px solid #927a487c; border-radius: .65rem; padding: .65rem; background: #142444; color: #f3f6ff; }
-.tower-run-decks h3 { margin: 0; }
-.tower-run-deck-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 86px)); gap: clamp(.35rem, 1.5vw, .8rem); list-style: none; padding: 0; }
-.tower-run-deck-cards li { display: flex; flex-direction: column; gap: .2rem; min-width: 0; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.35; }
-.tower-run-deck-cards small { color: #c5d0e7; }
-.tower-run-deck-card--pending { min-height: 5rem; place-content: center; text-align: center; background: var(--tower-slot-art) center / contain no-repeat; }
-.tower-deck-lost { opacity: .74; }
+.tower-challenge-screen {
+  display: grid;
+  grid-template-columns: minmax(0, .71fr) minmax(0, 1fr);
+  gap: .55rem;
+  margin-block: 1rem;
+  padding: .28rem;
+  border: 1px solid #c0a26c4d;
+  border-radius: 1.15rem;
+  background: #0a152b;
+  box-shadow: 0 1rem 3rem #0206139e;
+}
+.tower-challenge-opponent {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  min-width: 0;
+  min-height: clamp(545px, 48vw, 700px);
+  padding: clamp(1rem, 2.1vw, 1.85rem);
+  border-radius: .9rem;
+  background: #101b2f;
+  color: #fff5e5;
+}
+.tower-challenge-scenery {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tower-challenge-opponent::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(180deg, #070d1bab, #08122212 42%, #08132719 72%, #081327f5),
+    linear-gradient(110deg, #0710218a, transparent 65%);
+  pointer-events: none;
+  content: '';
+}
+.tower-opponent-info {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+  text-shadow: 0 2px 6px #030819;
+}
+.tower-opponent-info p { margin: .21rem 0; }
+.tower-opponent-info h1 { margin: .14rem 0 .35rem; font-size: clamp(1.65rem, 3.15vw, 2.8rem); line-height: 1.1; color: #fff8ec; }
+.tower-opponent-caption { font-size: clamp(.79rem, 1.2vw, .95rem); color: #d5e0f1; letter-spacing: .12em; }
+.tower-opponent-name, .tower-opponent-life { font-size: clamp(.88rem, 1.45vw, 1.15rem); }
+.tower-opponent-life strong { font: 700 1.16em var(--tower-display-font); }
+.tower-opponent-stage { display: grid; place-items: end center; align-self: end; min-height: 0; padding-block-end: .4rem; }
+.tower-challenge-portrait {
+  width: min(92%, 390px);
+  height: clamp(300px, 32vw, 460px);
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 .55rem .6rem #010409cc);
+}
+.tower-opponent-stage .portal-icon { width: clamp(85px, 13vw, 176px); height: auto; margin-block: 6rem; color: #c4aa6c; }
+.tower-challenge-screen .tower-floors {
+  gap: .22rem;
+  width: 100%;
+  margin: .6rem 0 .2rem;
+  border-bottom: 1px solid #a6b1c079;
+}
+.tower-challenge-screen .tower-floors li {
+  position: relative;
+  aspect-ratio: auto;
+  padding: .32rem .03rem .45rem;
+  background: none;
+  color: #beccdf;
+  filter: none;
+  font-size: clamp(1rem, 2vw, 1.5rem);
+}
+.tower-challenge-screen .tower-floors li.is-current { color: #ffe2a1; }
+.tower-challenge-screen .tower-floors li.is-current::after { position: absolute; inset: auto .12rem -1px; height: 3px; background: #ffc65b; content: ''; }
+.tower-challenge-screen .tower-floors li.is-current span { text-shadow: 0 1px 4px #000; }
+.tower-challenge-decks { margin: .14rem .14rem .14rem 0; text-align: center; }
+.tower-challenge-decks h2 { margin: .2rem 0 .3rem; font-size: clamp(1.6rem, 2.8vw, 2.5rem); color: #fff5df; }
+.tower-challenge-hint { margin: .3rem 0 .95rem; color: #e2e8f5; font-size: clamp(.83rem, 1.35vw, 1.08rem); }
+.tower-challenge-result { margin: .45rem 0; color: #ffe2a1; font-size: .9rem; }
+.tower-run-decks { display: grid; gap: .6rem; margin-block: .65rem 1rem; }
+.tower-run-decks article {
+  display: grid;
+  grid-template-columns: clamp(64px, 6.5vw, 97px) minmax(0, 1fr) clamp(150px, 15vw, 194px);
+  grid-template-areas: 'name cards action';
+  align-items: center;
+  gap: clamp(.5rem, .95vw, .9rem);
+  min-width: 0;
+  padding: clamp(.5rem, 1.05vw, .85rem);
+  border: 1px solid #5c739881;
+  border-radius: .75rem;
+  background: #09152ae0;
+  color: #f5f3ee;
+}
+.tower-run-decks h3 {
+  grid-area: name;
+  margin: 0;
+  font-size: clamp(.91rem, 1.3vw, 1.12rem);
+  text-align: left;
+}
+.tower-run-deck-cards {
+  grid-area: cards;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 88px));
+  justify-content: center;
+  gap: clamp(.25rem, .66vw, .65rem);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tower-run-deck-cards li { display: flex; flex-direction: column; gap: .16rem; min-width: 0; overflow-wrap: anywhere; font-size: .72rem; line-height: 1.26; }
+.tower-run-deck-cards small { color: #c5d0e7; font-size: .82em; }
+.tower-run-deck-card--pending { min-height: 5rem; place-content: center; background: var(--tower-slot-art) center / contain no-repeat; }
+.tower-challenge-decks .tower-challenge-start {
+  grid-area: action;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(.3rem, .7vw, .75rem);
+  min-height: 48px;
+  padding: .55rem .65rem;
+  background-image: url('/images/tower/challenge-button.webp');
+  color: #fff7e6;
+  font-size: clamp(.78rem, 1.08vw, 1.04rem);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.tower-challenge-start span[aria-hidden] { font-family: system-ui, sans-serif; font-size: 1.6em; line-height: .65; }
+.tower-challenge-unavailable { grid-area: action; color: #b9c5d8; font-size: .86rem; }
+.tower-run-decks .tower-deck-lost { opacity: .62; }
+.tower-challenge-retire {
+  padding: .6rem .75rem;
+  border: 0;
+  background: transparent;
+  color: #e6dbc1;
+  text-decoration: underline;
+  text-underline-offset: .27em;
+}
+.tower-challenge-retire:hover:enabled { color: #fff1c8; }
+
+.tower-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.tower-toolbar h2 { margin-block: .2rem; }
+.tower-deck-slots { display: grid; gap: .55rem; }
+.tower-slot { border: 1px solid #927a487c; border-radius: .65rem; padding: .65rem; background: #142444; color: #f3f6ff; }
 
 .tower-deck-dialog {
   position: fixed;
@@ -238,10 +377,25 @@
   .tower-wordmark { width: min(88%, 360px); }
   .tower-floors { width: min(100%, 490px); margin-inline: auto; gap: .15rem; }
   .tower-floors li { font-size: clamp(.92rem, 4vw, 1.36rem); }
-  .tower-registration, .tower-challenge { border-radius: .9rem; margin: .35rem; }
+  .tower-registration { border-radius: .9rem; margin: .35rem; }
+  .tower-challenge-screen { grid-template-columns: minmax(0, 1fr); }
+  .tower-challenge-decks { margin: 0; }
+  .tower-challenge-opponent { min-height: 360px; grid-template-rows: minmax(260px, auto) auto; }
+  .tower-opponent-info { grid-area: 1 / 1; align-self: start; }
+  .tower-opponent-stage { grid-area: 1 / 1; justify-items: center; width: 100%; }
+  .tower-challenge-portrait { height: clamp(260px, 47vw, 370px); width: 55%; margin-inline-start: 23%; }
+  .tower-opponent-stage .portal-icon { margin: 2.25rem 0 1.5rem 29%; }
+  .tower-challenge-screen .tower-floors { max-width: none; margin-inline: 0; }
+}
+@media (max-width: 600px) {
+  .tower-run-decks article { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'name' 'cards' 'action'; }
+  .tower-run-deck-cards { grid-template-columns: repeat(4, minmax(0, 76px)); }
+  .tower-challenge-decks .tower-challenge-start { justify-self: end; width: min(100%, 193px); }
+  .tower-challenge-unavailable { justify-self: end; padding: .45rem .65rem; }
 }
 @media (max-width: 420px) {
   .tower-panel { padding: 1rem .8rem; }
+  .tower-header-brand > span { display: none; }
   .tower-toolbar .button { padding: .48rem .6rem; }
   .tower-slot { min-height: 4.35rem; padding: .3rem; font-size: .72rem; }
   .tower-deck-row { grid-template-columns: 66px minmax(0, 1fr); }

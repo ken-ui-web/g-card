@@ -6,12 +6,12 @@ import { LoadingState } from '../components/LoadingState';
 import { SoundToggle } from '../components/SoundToggle';
 import { compareCards } from '../data/cardOrder';
 import { battleCardDefinition, cardById, typeLabels, type CardType } from '../data/cards';
-import { towerFloors, type TowerCommand, type TowerRound } from '../game/tower';
+import type { TowerCommand, TowerRound } from '../game/tower';
 import { initialOnlineSelection as initialOwnedSelection } from '../online/selection';
 import { isGuest, savedSession, type OwnedCard } from './api';
-import { PortalIcon } from './Icons';
 import { TowerArena } from './TowerArena';
 import { TowerBadge } from './TowerBadge';
+import { TowerChallenge, TowerFloorProgress } from './TowerChallenge';
 import { getTower, sendTowerCommand, towerInventory, type TowerStatus } from './towerApi';
 import { clearTowerDraft, towerDevice } from './towerStorage';
 import './tower.css';
@@ -149,18 +149,18 @@ export function TowerPage({ preview }: { preview: boolean }) {
     if (window.confirm('この挑戦をリタイアしますか？ 次は1階から挑戦します。最高到達階とGバッジは残ります。')) void send({ kind: 'retire' });
   };
 
-  const floor = run && towerFloors[run.floor - 1];
-  const currentFloor = run?.status === 'active' ? run.floor : 1;
-  const owned = new Map(inventory?.cards.map(card => [card.ownedId, card]));
   const last = save?.lastResult;
+  const choosing = open && !playing && run?.status === 'active';
   return <main className="app-shell portal-shell tower-shell">
-    <header className="app-header tower-header"><BrandIdentity /><nav>{playing && <button type="button" className="text-link" onClick={() => setPlaying(false)}>中断して戻る</button>}<a className="text-link" href={preview ? '#/admin' : '#/home'}>{preview ? '管理者画面' : 'ホーム'}</a><SoundToggle /></nav></header>
+    <header className="app-header tower-header"><div className="tower-header-brand"><BrandIdentity />{choosing && <span>タワーモード</span>}</div><nav>{playing && <button type="button" className="text-link" onClick={() => setPlaying(false)}>中断して戻る</button>}<a className="text-link" href={preview ? '#/admin' : '#/home'}>{preview ? '管理者画面' : 'ホーム'}</a><SoundToggle /></nav></header>
     {preview && open && <p className="tower-preview">先生用プレビュー · この端末にテスト進行を保存しています</p>}
     {error && <div className="portal-error" role="alert">{error}<button type="button" className="button button--ghost" disabled={busy} onClick={() => { setError(''); setReload(reload + 1); }}>読み直す</button></div>}
     {!session ? <section className="panel tower-intro"><h1>タワーモード</h1><p>ログインして挑戦できます。</p><a className="button button--primary" href="#/home">ログインへ</a></section>
       : !status ? !error && <LoadingState text="タワーの記録を読み込み中" />
       : !open ? <section className="panel tower-intro"><h1>タワーモード</h1><p>タワーは現在公開されていません。</p>{run?.status === 'active' && <button className="button button--ghost" type="button" disabled={busy} onClick={retire}>保存中の挑戦をリタイア</button>}</section>
       : playing && run?.battle ? <TowerArena key={run.battle.id} floor={run.floor} start={run.battle} saving={busy} onFinish={finish} />
+      : choosing ? <TowerChallenge run={run} owned={new Map(inventory?.cards.map(card => [card.ownedId, card]))} last={last} busy={busy}
+        onStart={deck => withDevice(device => void send({ kind: 'start', deck, device }))} onResume={resume} onRetire={retire} />
       : <div className="tower-landing">
         <section className="tower-hero" aria-label="タワーモードの進み具合">
           <div className="tower-hero-content">
@@ -173,25 +173,9 @@ export function TowerPage({ preview }: { preview: boolean }) {
             {run?.status === 'cleared' && <p className="tower-result">10階制覇！{preview ? 'Gバッジ獲得時の表示です。' : 'Gバッジを獲得しました。'}</p>}
             {run?.status === 'failed' && <p className="tower-result">3デッキとも敗北しました。{run.floor}階で今回の挑戦は終了です。</p>}
           </div>
-          <ol className="tower-floors" aria-label="タワーの階">{towerFloors.map((_, index) => (
-            <li key={index} className={currentFloor === index + 1 ? 'is-current' : ''} aria-current={currentFloor === index + 1 ? 'step' : undefined} aria-label={`${index + 1}階`}><span>{index + 1}</span></li>
-          ))}</ol>
+          <TowerFloorProgress current={1} />
         </section>
-      {run?.status === 'active' && floor ? <section className="tower-panel tower-challenge">
-        <div className="tower-opponent">{floor.art ? <img src={`${import.meta.env.BASE_URL}images/cpu/${floor.art}`} alt="" /> : <PortalIcon name="tower" />}
-          <div><p className="eyebrow">{run.floor}階</p><h2>{floor.name}</h2><p>{floor.theme} · 最大ライフ {floor.hp}</p></div></div>
-        {run.battle ? <div className="button-row"><button className="button button--primary" type="button" disabled={busy} onClick={resume}>デッキ {run.battle.deck + 1} の対戦を再開</button></div>
-          : <div className="tower-run-decks">{run.decks.map((deck, i) => <article key={i} className={run.lost.includes(i) ? 'tower-deck-lost' : ''}><h3>デッキ {i + 1}</h3>
-            <ul className="tower-run-deck-cards">{deck.map(id => {
-              const item = owned.get(id);
-              if (!item) return <li key={id} className="tower-run-deck-card--pending">登録カード</li>;
-              const card = battleCardDefinition(item.cardId, item.trainLevel, item.fusionUsed);
-              return <li key={id}><Card card={card} frameId={item.frameId} preview /><span>{card.name}</span>{card.type === 'rock' && <small>筋トレ ＋{item.trainLevel}</small>}</li>;
-            })}</ul>
-            <button className={`button button--${run.lost.includes(i) ? 'ghost' : 'primary'}`} disabled={busy || run.lost.includes(i)} type="button" onClick={() => withDevice(device => void send({ kind: 'start', deck: i, device }))}>{run.lost.includes(i) ? '敗北 · 使用不可' : busy ? '準備中…' : 'このデッキで挑戦'}</button>
-          </article>)}</div>}
-        <button className="button button--ghost" disabled={busy} type="button" onClick={retire}>この挑戦をリタイア</button>
-      </section> : inventory ? <DeckRegistration key={save?.revision} cards={inventory.cards} savedDeck={inventory.savedDeck} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} /> : !error && <div className="tower-panel tower-registration"><LoadingState text="所持カードを読み込み中" /></div>}
+        {inventory ? <DeckRegistration key={save?.revision} cards={inventory.cards} savedDeck={inventory.savedDeck} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} /> : !error && <div className="tower-panel tower-registration"><LoadingState text="所持カードを読み込み中" /></div>}
       </div>}
   </main>;
 }
