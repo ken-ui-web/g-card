@@ -18,7 +18,7 @@ import { showRewardCelebration } from './components/RewardCelebration';
 import { playSfx } from './audio/sfx';
 import { availableCards, battleCardDefinition, defaultDeckIds, getCard, ssrCount, type CardDefinition, type CardType, typeLabels } from './data/cards';
 import { selectedFromSlots, toDeckSlots, toggleDeckSlot, validDeckSlots, type DeckSlots } from './data/deckSlots';
-import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, shownDamage, requiredPick, type BattleCard, type BattleEvent, type BattleMode, type BattleState, type DeckEntry, type PlayerIndex, type RoundChoice } from './game/battle';
+import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, shownDamage, requiredPick, type BattleCard, type BattleMode, type BattleState, type DeckEntry, type PlayerIndex, type RoundChoice } from './game/battle';
 import { chooseCpuCard, chooseCpuDeck, chooseCpuTarget, nextRandom, toCpuView, type CpuLevel } from './game/cpu';
 import { defaultSettings, loadSettings, saveSettings, type TuningSettings } from './game/settings';
 import { Portal } from './portal/Portal';
@@ -36,7 +36,7 @@ const battleBackgroundStyle = { '--battle-bg': `url("${import.meta.env.BASE_URL}
 const cpuArtUrl = (level: CpuLevel) => `${import.meta.env.BASE_URL}images/cpu/lv${level}.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
 
 type Screen = 'menu' | 'deck' | 'battle' | 'result';
-type BattleUi = 'handoff' | 'select' | 'thinking' | 'round-intro' | 'reveal' | 'target' | 'target-thinking' | 'target-error' | 'summary';
+type BattleUi = 'handoff' | 'select' | 'thinking' | 'round-intro' | 'reveal' | 'target' | 'target-thinking' | 'target-error';
 type IntroStage = 'title' | 'suspense';
 type RevealStage = 'backs' | 'flipping' | 'fronts';
 
@@ -79,15 +79,6 @@ function BackRow({ cards, title, viewer, encrypted = false }: { cards: BattleCar
       </div>
     </div>
   );
-}
-
-function RoundEvent({ event, names }: { event: BattleEvent; names: [string, string] }) {
-  if (event.kind === 'tie') return <p className="event-line">あいこ。</p>;
-  if (event.kind === 'damage') return <p className="event-line event-line--damage"><strong>{event.amount} ダメージ！</strong> {names[event.target]}のライフが減りました。</p>;
-  if (event.kind === 'heal') return <p className="event-line event-line--heal">{event.amount > 0 ? <><strong>{event.amount} 回復！</strong> {names[event.actor]}のライフが増えました。</> : `${names[event.actor]}のライフは満タンです。`}</p>;
-  if (event.kind === 'change') return <p className="event-line">{names[event.actor]}が相手の残りカード1枚を【{typeLabels[event.to]}】に変えました。</p>;
-  if (event.kind === 'status') return <p className="event-line">{names[event.actor]}：{event.text}</p>;
-  return <p className="event-line">対象がありません。効果は発動しません。</p>;
 }
 
 function TuningPage({ settings, onChange }: { settings: TuningSettings; onChange: (next: TuningSettings) => void }) {
@@ -234,8 +225,8 @@ function App() {
     return () => { cancelled = true; };
   }, [hash, configReload]);
   useEffect(() => {
-    if (ui === 'round-intro' || ui === 'reveal') window.scrollTo(0, 0);
-  }, [ui]);
+    if (screen === 'result' || ui === 'round-intro' || ui === 'reveal') window.scrollTo(0, 0);
+  }, [screen, ui]);
   useEffect(() => {
     if (ui !== 'round-intro') return;
     const timer = window.setTimeout(() => {
@@ -402,12 +393,18 @@ function App() {
     if (!battle) return;
     const next = finishRound(battle, choices);
     const events = next.history.at(-1)?.events ?? [];
-    if (events.some((event) => event.kind === 'damage')) playSfx('damage');
+    if (next.outcome === 0) playSfx('win');
+    else if (events.some((event) => event.kind === 'damage')) playSfx('damage');
     else if (events.some((event) => event.kind === 'heal')) playSfx('heal');
     else if (next.history.at(-1)?.winner === 0) playSfx('win');
     setBattle(next);
     setSelectedTarget(null);
-    setUi('summary');
+    if (next.outcome !== null) {
+      setScreen('result');
+    } else {
+      setTurn(0);
+      setUi(mode === 'local' ? 'handoff' : 'select');
+    }
   };
 
   const advanceChoice = (chosen: RoundChoice[], startingAt: number) => {
@@ -441,13 +438,6 @@ function App() {
     advanceChoice([...roundChoices, { targetId: selectedTarget ?? undefined, to: selectedTarget && (request.kind === 'own' || request.kind === 'encrypt') ? selectedType : undefined }], choiceStep + 1);
   };
 
-  const nextRound = () => {
-    if (!battle) return;
-    if (battle.outcome !== null) { if (battle.outcome === 0) playSfx('win'); setScreen('result'); return; }
-    setTurn(0);
-    setUi(mode === 'local' ? 'handoff' : 'select');
-  };
-
   useEffect(() => {
     if (ui !== 'target-thinking' || screen !== 'battle' || !battle || !santa) return;
     const worker = new Worker(new URL('./game/santa.worker.ts', import.meta.url), { type: 'module' });
@@ -479,7 +469,6 @@ function App() {
 
   const current = battle?.players[turn];
   const opponent = battle?.players[turn === 0 ? 1 : 0];
-  const log = battle?.history.at(-1);
   const activeSession = savedSession();
   const battleConfig = liveBattleConfig;
   const samplePool = battleConfig?.find((deck) => deck.deckId === 'sample')?.cardIds ?? [];
@@ -600,7 +589,7 @@ function App() {
             </div></div>
             {revealStage === 'backs' ? <strong className="reveal-entry__type">{typeLabels[instance.currentType]}{reveal.winner === index ? ' · 勝ち' : reveal.winner === null ? ' · あいこ' : ' · 負け'}</strong> : revealStage === 'fronts' ? <strong className="reveal-entry__type">{getCard(instance.cardId).name}</strong> : null}
           </div>)}</div>
-          <div className="button-row">{revealStage === 'backs' && <><p className="reveal-hint">種類と勝敗を見たら、カードをめくろう。</p><button type="button" className="button button--primary" disabled={!canFlip} onClick={() => { playSfx('flip'); setRevealStage('flipping'); }}>{canFlip ? 'カードをめくる' : '勝敗を見てね…'}</button></>}{revealStage === 'fronts' && <button type="button" className="button button--primary" onClick={resolveReveal}>効果を見る</button>}</div>
+          <div className="button-row">{revealStage === 'backs' && <><p className="reveal-hint">種類と勝敗を見たら、カードをめくろう。</p><button type="button" className="button button--primary" disabled={!canFlip} onClick={() => { playSfx('flip'); setRevealStage('flipping'); }}>{canFlip ? 'カードをめくる' : '勝敗を見てね…'}</button></>}{revealStage === 'fronts' && <button type="button" className="button button--primary" onClick={resolveReveal}>効果を適用する</button>}</div>
         </div>}
 
         {(ui === 'target-thinking' || ui === 'target-error') && <div className="target-panel panel">{ui === 'target-thinking' ? <LoadingState text="サンタが効果の使いどころを考え中" /> : <><p role="alert">{rewardError}</p><button type="button" className="button button--primary" onClick={() => { setRewardError(''); setUi('target-thinking'); }}>もう一度考える</button></>}</div>}
@@ -617,7 +606,6 @@ function App() {
           </div>
         </div>}
 
-        {ui === 'summary' && log && <div className="summary-panel panel"><p className="eyebrow">ROUND {log.round} RESULT</p><h2>{winnerName(log.winner)}</h2><div className="summary-cards">{log.cards.map((instance, index) => <div className={`summary-cards__entry${log.winner === index ? ' is-winner' : log.winner === null ? ' is-draw' : ''}`} key={instance.instanceId}><span>{names[index]}</span><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} damage={shownDamage(battle, index as PlayerIndex, instance)} /></div>)}</div><div className="event-box">{log.events.map((event, index) => <RoundEvent key={index} event={event} names={names} />)}</div><button type="button" className="button button--primary" onClick={nextRound}>{battle.outcome !== null ? '結果を見る' : '次のラウンドへ'}</button></div>}
         <div className="battle-footnote">CPU対戦はログイン中、結果画面でGポイントとミッションの進み具合を保存します。この端末での2人対戦に報酬はありません。</div>
       </section>}
 

@@ -1,5 +1,9 @@
-.tower-shell { max-width: 1200px; overflow: clip; }
-.tower-shell--playing { max-width: 1440px; }
+.tower-shell { --tower-content-width: 1200px; overflow: clip; }
+.tower-shell--playing { --tower-content-width: 1440px; }
+.tower-shell > :is(.app-header, .tower-preview, .tower-intro, .tower-floors, .tower-registration, .tower-challenge, .battle-page) {
+  width: min(var(--tower-content-width), 100% - clamp(24px, 5vw, 48px));
+  margin-inline: auto;
+}
 .tower-shell > section, .tower-preview { margin-block: 1rem; }
 .tower-intro, .tower-registration, .tower-challenge { padding: clamp(1rem, 3vw, 2.25rem); }
 .tower-toolbar, .tower-opponent { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
@@ -12,9 +16,11 @@
 .tower-opponent > img { width: clamp(96px, 20vw, 200px); height: clamp(140px, 24vw, 280px); object-fit: contain; }
 .tower-opponent > .portal-icon { width: clamp(80px, 15vw, 160px); height: auto; color: #e9c85c; }
 .tower-run-decks, .tower-deck-slots { display: grid; gap: .65rem; margin-block: .75rem 1rem; }
-.tower-run-decks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tower-run-decks article, .tower-slot { border: 1px solid #4c5c82; border-radius: .8rem; padding: .65rem; background: #182744; color: #f3f6ff; }
-.tower-run-decks ul { list-style: none; padding: 0; }
+.tower-run-deck-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 90px)); gap: clamp(.35rem, 1.5vw, .8rem); list-style: none; padding: 0; }
+.tower-run-deck-cards li { display: flex; flex-direction: column; gap: .2rem; min-width: 0; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.35; }
+.tower-run-deck-cards small { color: #c5d0e7; }
+.tower-run-deck-card--pending { min-height: 5rem; place-content: center; text-align: center; border: 1px dashed #4c5c82; border-radius: .5rem; }
 .tower-deck-lost { opacity: .74; }
 .tower-tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin: .65rem 0; }
 .tower-tabs .button { min-height: 2.4rem; padding: .45rem .75rem; }
@@ -28,8 +34,6 @@
 .tower-arena .summary-panel > button { margin-top: 1rem; }
 @media (max-width: 620px) {
   .tower-floors { grid-template-columns: repeat(5, 1fr); }
-  .tower-run-decks { grid-template-columns: 1fr; }
-  .tower-run-decks ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
   .tower-toolbar .button { padding: .55rem .7rem; }
   .tower-slot { min-height: 4.5rem; padding: .3rem; font-size: .72rem; }
 }

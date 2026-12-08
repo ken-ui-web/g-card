@@ -7,6 +7,7 @@ import { SoundToggle } from '../components/SoundToggle';
 import { compareCards } from '../data/cardOrder';
 import { battleCardDefinition, cardById, typeLabels, type CardType } from '../data/cards';
 import { towerFloors, type TowerCommand, type TowerRound } from '../game/tower';
+import { initialOnlineSelection as initialOwnedSelection } from '../online/selection';
 import { isGuest, savedSession, type OwnedCard } from './api';
 import { PortalIcon } from './Icons';
 import { TowerArena } from './TowerArena';
@@ -15,8 +16,12 @@ import { getTower, sendTowerCommand, towerInventory, type TowerStatus } from './
 import { clearTowerDraft, towerDevice } from './towerStorage';
 import './tower.css';
 
-function DeckRegistration({ cards, busy, onRegister }: { cards: OwnedCard[]; busy: boolean; onRegister: (decks: string[][]) => void }) {
-  const [decks, setDecks] = useState<string[][]>([[], [], []]);
+function DeckRegistration({ cards, savedDeck, busy, onRegister }: { cards: OwnedCard[]; savedDeck: string[]; busy: boolean; onRegister: (decks: string[][]) => void }) {
+  const [decks, setDecks] = useState<string[][]>(() => [
+    initialOwnedSelection(cards.map(card => ({ ...card, id: card.ownedId })), savedDeck),
+    [],
+    [],
+  ]);
   const [active, setActive] = useState(0);
   const [filter, setFilter] = useState<CardType | 'all'>('all');
   const [message, setMessage] = useState('');
@@ -60,7 +65,7 @@ function DeckRegistration({ cards, busy, onRegister }: { cards: OwnedCard[]; bus
 export function TowerPage({ preview }: { preview: boolean }) {
   const session = savedSession();
   const [status, setStatus] = useState<TowerStatus | null>(null);
-  const [cards, setCards] = useState<OwnedCard[] | null>(null);
+  const [inventory, setInventory] = useState<{ cards: OwnedCard[]; savedDeck: string[] } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -80,7 +85,9 @@ export function TowerPage({ preview }: { preview: boolean }) {
   useEffect(() => {
     if (!session || !open || playing) return;
     let cancelled = false;
-    void towerInventory(session).then(data => { if (!cancelled) setCards(data.ownedCards.filter(card => cardById[card.cardId])); })
+    void towerInventory(session).then(data => {
+      if (!cancelled) setInventory({ cards: data.ownedCards.filter(card => cardById[card.cardId]), savedDeck: data.lastDeck });
+    })
       .catch((failure: Error) => { if (!cancelled) setError(failure.message); });
     return () => { cancelled = true; };
   }, [session, open, playing, editing, reload]);
@@ -121,7 +128,7 @@ export function TowerPage({ preview }: { preview: boolean }) {
   };
 
   const floor = run && towerFloors[run.floor - 1];
-  const owned = new Map(cards?.map(card => [card.ownedId, card]));
+  const owned = new Map(inventory?.cards.map(card => [card.ownedId, card]));
   const last = save?.lastResult;
   return <main className={`app-shell portal-shell tower-shell${playing ? ' tower-shell--playing' : ''}`}>
     <header className="app-header"><BrandIdentity /><nav>{playing && <button type="button" className="text-link" onClick={() => setPlaying(false)}>中断して戻る</button>}<a className="text-link" href={preview ? '#/admin' : '#/home'}>{preview ? '管理者画面' : 'ホーム'}</a><SoundToggle /></nav></header>
@@ -144,10 +151,15 @@ export function TowerPage({ preview }: { preview: boolean }) {
           <div><p className="eyebrow">{run.floor}階</p><h2>{floor.name}</h2><p>{floor.theme} · 最大ライフ {floor.hp}</p></div></div>
         {run.battle ? <div className="button-row"><button className="button button--primary" type="button" disabled={busy} onClick={resume}>デッキ {run.battle.deck + 1} の対戦を再開</button></div>
           : <div className="tower-run-decks">{run.decks.map((deck, i) => <article key={i} className={run.lost.includes(i) ? 'tower-deck-lost' : ''}><h3>デッキ {i + 1}</h3>
-            <ul>{deck.map(id => { const card = owned.get(id); return <li key={id}>{card ? cardById[card.cardId].name : '登録カード'}{card && cardById[card.cardId].type === 'rock' ? ` ＋${card.trainLevel}` : ''}</li>; })}</ul>
+            <ul className="tower-run-deck-cards">{deck.map(id => {
+              const item = owned.get(id);
+              if (!item) return <li key={id} className="tower-run-deck-card--pending">登録カード</li>;
+              const card = battleCardDefinition(item.cardId, item.trainLevel, item.fusionUsed);
+              return <li key={id}><Card card={card} frameId={item.frameId} preview /><span>{card.name}</span>{card.type === 'rock' && <small>筋トレ ＋{item.trainLevel}</small>}</li>;
+            })}</ul>
             <button className={`button button--${run.lost.includes(i) ? 'ghost' : 'primary'}`} disabled={busy || run.lost.includes(i)} type="button" onClick={() => withDevice(device => void send({ kind: 'start', deck: i, device }))}>{run.lost.includes(i) ? '敗北 · 使用不可' : busy ? '準備中…' : 'このデッキで挑戦'}</button>
           </article>)}</div>}
         <button className="button button--ghost" disabled={busy} type="button" onClick={retire}>この挑戦をリタイア</button>
-      </section> : cards ? <DeckRegistration key={save?.revision} cards={cards} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} /> : !error && <LoadingState text="所持カードを読み込み中" />}</>}
+      </section> : inventory ? <DeckRegistration key={save?.revision} cards={inventory.cards} savedDeck={inventory.savedDeck} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} /> : !error && <LoadingState text="所持カードを読み込み中" />}</>}
   </main>;
 }

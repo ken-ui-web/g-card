@@ -2,8 +2,8 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 // Add student-facing changes to this day's list; admin-only changes do not affect it.
 const studentRelease = {
   version: '2.0',
-  date: '12/3',
-  changes: ['カード購入はパックから表示。対戦前に筋トレ値とダメージを確認できます。', '同じテストは1日2回まで。提出で10G、初回満点で追加50G。ミッション報酬も継続します。'],
+  date: '12/8',
+  changes: ['対戦のラウンド結果を、試合終了後に縦一覧で確認できるようにしました。'],
 } as const;
 
 function BrandContent() {

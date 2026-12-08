@@ -25,7 +25,6 @@ export interface TowerDraft {
   pick?: string;
   pending?: TowerRound;
   opened?: boolean;
-  summary?: boolean;
 }
 const draftKey = (id: string) => `g-card-tower-battle-v1:${id}`;
 export function loadTowerDraft(id: string): TowerDraft {
