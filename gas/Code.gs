@@ -287,6 +287,11 @@ function gcDispatch_(request) {
     case 'getChristmas': return gcGetChristmas_(request.session, false);
     case 'previewChristmas': return gcGetChristmas_(request.session, true);
     case 'getPublicChristmas': return { event: gcChristmasView_('', false) };
+    case 'getPublicTower': return { published: gcTowerPublished_() };
+    case 'getTower': return gcTowerGet_(request.session, false);
+    case 'previewTower': return gcTowerGet_(request.session, true);
+    case 'adminSetTower': return gcAdminTower_(request.session, request.payload || {});
+    case 'changeTower': return gcTowerChange_(request.session, request.payload || {}, request.requestId);
     case 'equipFrame': return gcEquipFrame_(request.session, request.payload || {});
     case 'ackFrame': return gcAckFrame_(request.session, request.payload || {});
     case 'onlineDeck': return gcOnlineDeck_(request.session, request.payload || {});
@@ -330,7 +335,7 @@ function gcDispatch_(request) {
 
 // Global school-time authorization lives in Script Properties. Public checks do
 // not read Sheets, acquire a lock or reveal roster data.
-const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','equipFrame'];
+const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','equipFrame','getTower','changeTower'];
 function gcSchoolWindow_(time) {
   const japan = new Date(time + 9 * 3600000), day = japan.getUTCDay();
   const minute = japan.getUTCHours() * 60 + japan.getUTCMinutes();
@@ -803,6 +808,7 @@ function gcBootstrap_(token) {
       lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
       packs: gcChristmasPacks_(gcPackMaster_()),
       frames: frames, christmas: gcChristmasView_(identity.email, false), christmasPurchases: gcChristmasPurchaseCount_(identity.email),
+      tower: gcTowerSummary_(identity.email),
       battleConfig: gcBattleConfigRows_(),
       missions: gcMissionState_(identity.email, today),
       daily: (function () { const counter = gcCounter_(identity.email, today, false).values; return { cpuRewards: Number(counter[2] || 0), onlineRewards: Number(counter[3] || 0), packsBought: Number(counter[5] || 0) }; })(),
@@ -1035,6 +1041,7 @@ function gcSellCard_(token, payload, requestId) {
   gcRequestId_(requestId);
   return gcWithLock_(function () {
     if (gcPointLogEntry_(identity.email, 'sell_card', requestId)) return gcCachedResult_(identity.email, 'sell_card', requestId) || gcState_(identity);
+    gcTowerCheckCard_(identity.email, payload.ownedId);
     const owned = gcOwned_(identity.email);
     if (owned.length <= 4) gcError_('MIN_CARDS', 'カードは4枚以上残してください');
     const target = owned.find(function (item) { return item.ownedId === payload.ownedId; });

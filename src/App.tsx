@@ -31,6 +31,7 @@ import './styles.css';
 
 const OnlinePage = lazy(() => import('./online/OnlinePage').then((module) => ({ default: module.OnlinePage })));
 const RankingPage = lazy(() => import('./online/RankingPage').then((module) => ({ default: module.RankingPage })));
+const TowerPage = lazy(() => import('./portal/TowerPage').then((module) => ({ default: module.TowerPage })));
 const battleBackgroundStyle = { '--battle-bg': `url("${import.meta.env.BASE_URL}images/bg/battle.webp")` } as CSSProperties;
 const cpuArtUrl = (level: CpuLevel) => `${import.meta.env.BASE_URL}images/cpu/lv${level}.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
 
@@ -466,6 +467,7 @@ function App() {
     return () => { cancelled = true; worker.terminate(); };
   }, [ui, screen, battle, santa, roundChoices, choiceStep]);
 
+  if (hash === '#/tower' || hash === '#/tower?preview=1') return <Suspense fallback={<LoadingState text="タワーを準備中" />}><TowerPage key={hash} preview={hash.endsWith('?preview=1')} /></Suspense>;
   if (hash === '#/christmas' || hash.startsWith('#/christmas?')) return <ChristmasPage />;
   if (hash === '#/dev/tuning') return <TuningPage settings={settings} onChange={setSettings} />;
   if (hash === '#/online' || hash.startsWith('#/online?')) return <Suspense fallback={<main className="app-shell"><LoadingState text="オンライン対戦を読み込み中" cardTips /></main>}><OnlinePage /></Suspense>;

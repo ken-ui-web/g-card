@@ -264,6 +264,7 @@ function gcFuseCard_(token, payload, requestId) {
     const find = function (id) { return rows.findIndex(function (row, i) { return i > 0 && row[0] === id && String(row[1]).toLowerCase() === identity.email && !row[6]; }); };
     const ti = find(payload.ownedId), mi = find(payload.materialId);
     if (ti < 1 || mi < 1 || ti === mi || rows[ti][2] !== rows[mi][2] || GC_EVENT_CARD_IDS.indexOf(rows[ti][2]) < 0) gcError_('BAD_FUSION', '同じ名前の所持カードを2枚選んでください');
+    gcTowerCheckCard_(identity.email, payload.materialId);
     if (logs.some(function (row) { return row[2] === payload.ownedId; })) gcError_('ALREADY_FUSED', 'このカードは合成済みです。合成は1枚につき1回までです');
     if (gcOwned_(identity.email).length <= 4) gcError_('MIN_CARDS', '合成後もカードを4枚以上残してください');
     const target = rows[ti], material = rows[mi], santa = target[2] === 'G023';

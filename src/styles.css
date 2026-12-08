@@ -710,3 +710,8 @@ h1,h2,h3,p{overflow-wrap:anywhere}
 }
 
 .online-effect-reveal{text-align:center;padding:18px;margin-bottom:16px;border:1px solid #e2c065;border-radius:18px;background:#14213d}.online-effect-reveal h2{margin:0 0 8px;color:#ffdf70}.online-effect-reveal>div{display:flex;justify-content:center;gap:26px}.online-effect-reveal figure{margin:8px 0;max-width:42%}.online-effect-reveal .card{width:88px;margin:auto}.online-effect-reveal figcaption{font-size:13px;margin-top:8px}
+.portal-tower { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem; margin-block: 1rem; }
+.portal-tower .button { display: inline-flex; align-items: center; gap: .55rem; }
+.tower-badge { display: inline-flex; align-items: center; gap: .55rem; padding: .55rem .8rem; border: 1px solid #eac462; border-radius: .75rem; color: #ffdf92; font-weight: 800; line-height: 1.2; }
+.tower-badge small { font-weight: 600; }
+.tower-badge .portal-icon, .portal-tower .portal-icon { width: 1.75rem; height: 1.75rem; flex: 0 0 auto; }

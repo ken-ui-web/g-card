@@ -2,6 +2,8 @@ import { availableCards, isEventCard } from '../data/cards';
 import { fusionPreview } from '../data/fusion';
 import { TRAINING_POLICY_BONUS, TRAINING_POLICY_VERSION, trainingCap, trainingCostBetween } from '../data/trainingCaps';
 import type { BootstrapData, EconomyState, MissionState, OwnedCard, PublicShopConfig, TrainingPolicyNotice } from './api';
+import { towerRegistered } from '../game/tower';
+import { guestTowerKey, loadLocalTower } from './towerStorage';
 
 const key = 'g-card-guest-v1';
 const starter = ['G001', 'G002', 'C008', 'P001'];
@@ -174,6 +176,7 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     if (state.ownedCards.length <= 4) throw new Error('カードは4枚以上残してください');
     const target = state.ownedCards.find((item) => item.ownedId === payload.ownedId);
     if (!target) throw new Error('このカードは所持していません');
+    if (towerRegistered(loadLocalTower(guestTowerKey), target.ownedId)) throw new Error('タワー挑戦中のカードです。挑戦を終えると売却できます。');
     state.gPoint += (activeShopConfig?.sellPrices[card(target.cardId).rarity] ?? sellPrices[card(target.cardId).rarity]) + (target.trainingSpent ?? 0);
     state.ownedCards = state.ownedCards.filter((item) => item.ownedId !== target.ownedId);
     if (state.lastDeck.includes(target.ownedId)) state.lastDeck = [];
@@ -181,6 +184,7 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     const target = state.ownedCards.find(item => item.ownedId === payload.ownedId);
     const material = state.ownedCards.find(item => item.ownedId === payload.materialId);
     if (!target || !material || target === material || target.cardId !== material.cardId) throw new Error('同じ名前の所持カードを2枚選んでください');
+    if (towerRegistered(loadLocalTower(guestTowerKey), material.ownedId)) throw new Error('タワー挑戦中のカードです。挑戦を終えると合成素材に使えます。');
     const preview = fusionPreview(target);
     if (!preview || preview.used || !preview.added) throw new Error('このカードは合成できません');
     if (state.ownedCards.length <= 4) throw new Error('合成後もカードを4枚以上残してください');

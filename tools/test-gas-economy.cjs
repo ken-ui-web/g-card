@@ -18,6 +18,11 @@ class Sheet {
   getRange(row, column, height = 1, width = 1) {
     return {
       getValues: () => Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => this.rows[row + y - 1]?.[column + x - 1] ?? '')),
+      getValue: () => this.rows[row - 1]?.[column - 1] ?? '',
+      createTextFinder: (value) => ({ matchEntireCell: () => ({ findNext: () => {
+        const index = this.rows.slice(row - 1, row - 1 + height).findIndex(line => line[column - 1] === value);
+        return index < 0 ? null : { getRow: () => row + index };
+      } }) }),
       setValues: (values) => { if(this.name==='OwnedCards' && context.__failEventWrite && ++context.__eventWrites===2)throw Error('Injected interrupted write'); for (let y = 0; y < height; y++) { const line = this.rows[row + y - 1] ?? []; for (let x = 0; x < width; x++) line[column + x - 1] = this.cell(values[y][x]); this.rows[row + y - 1] = line; } },
       setValue: (value) => { const line = this.rows[row - 1] ?? []; line[column - 1] = this.cell(value); this.rows[row - 1] = line; },
       clearContent: () => { for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (this.rows[row + y - 1]) this.rows[row + y - 1][column + x - 1] = ''; },
@@ -55,6 +60,7 @@ const context = vm.createContext({
 vm.runInContext(fs.readFileSync('gas/Code.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/Learning.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/Christmas.gs', 'utf8'), context);
+vm.runInContext(fs.readFileSync('gas/Tower.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineEngine.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineSettlement.gs', 'utf8'), context);
 const call = (name, ...args) => { context.gcBeginRequest_(); return vm.runInContext(name, context)(...args); };
@@ -532,3 +538,30 @@ assert.equal(call('gcTrain_', runnerToken, { items: [{ kind: 'run', count: 3 }] 
 require('./test-online-settlement.cjs')({ call, context, sheets, token, studentToken, email, student, id });
 console.log('GAS economy and admin: rewards, duplicate requests, access, audit, export, authoritative online settlement OK');
 require('./test-christmas.cjs')({ call, context, sheets, token, studentToken, email, student, id });
+assert.equal(call('gcDispatch_', { action: 'getPublicTower' }).published, false);
+assert.throws(() => call('gcTowerGet_', studentToken, true), /管理者のみ/);
+assert.throws(() => call('gcAdminTower_', studentToken, { published: true }), /管理者のみ/);
+assert.throws(() => call('gcTowerChange_', studentToken, { command: { kind: 'register' }, revision: 0 }, id()), /現在公開されていません/);
+call('gcAdminTower_', token, { published: true });
+assert.equal(call('gcDispatch_', { action: 'getPublicTower' }).published, true);
+const towerDecks = [[], [], []];
+for (let index = 0; index < 12; index++) {
+  const ownedId = id();
+  sheets.get('OwnedCards').appendRow([ownedId, student, 'G001', index, 'qa', new Date().toISOString(), '', 0]);
+  towerDecks[Math.floor(index / 4)].push(ownedId);
+}
+let tower = call('gcTowerChange_', studentToken, { command: { kind: 'register', decks: towerDecks }, revision: 0 }, id()).save;
+assert.equal(tower.run.decks.length, 3);
+assert.throws(() => call('gcTowerCheckCard_', student, towerDecks[0][0]), /タワー挑戦中/);
+const device = 'gas-test-tower-device';
+tower = call('gcTowerChange_', studentToken, { command: { kind: 'start', deck: 1, device }, revision: tower.revision }, id()).save;
+assert.equal(tower.run.battle.player[0].trainLevel, 4);
+assert.throws(() => call('gcTowerChange_', studentToken, { command: { kind: 'finish', battleId: tower.run.battle.id, device, rounds: [] }, revision: tower.revision }, id()), /最後のラウンド/);
+call('gcAdminTower_', token, { published: false });
+assert.equal(call('gcTowerGet_', studentToken, false).published, false);
+assert.equal(call('gcTowerGet_', studentToken, false).save.run.battle.id, tower.run.battle.id);
+call('gcAdminTower_', token, { published: true });
+assert.equal(call('gcTowerGet_', studentToken, false).save.run.battle.id, tower.run.battle.id);
+assert.equal(call('gcTowerChange_', studentToken, { command: { kind: 'retire' }, revision: tower.revision }, id()).save.highestFloor, 1);
+assert.doesNotThrow(() => call('gcTowerCheckCard_', student, towerDecks[0][0]));
+call('gcAdminTower_', token, { published: false });

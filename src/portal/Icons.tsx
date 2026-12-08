@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 
-export type PortalIconName = 'test' | 'reflection' | 'battle' | 'deck' | 'shop' | 'training' | 'ranking' | 'coin' | 'life' | 'stamp';
+export type PortalIconName = 'test' | 'reflection' | 'battle' | 'deck' | 'shop' | 'training' | 'ranking' | 'coin' | 'life' | 'stamp' | 'tower';
 
 const drawings: Record<PortalIconName, ReactNode> = {
+  tower: <><path d="M5 28h22M9 28l2-15-3-3V5h5v4h6V5h5v5l-3 3 2 15M11 13h10M14 28v-7h4v7M16 15v2" /></>,
   test: <><rect x="7" y="7" width="18" height="22" rx="2" /><path d="M12 7V5h8v2M12 14h8M12 19h8M12 24h5" /></>,
   reflection: <><path d="M8 25 24 9l3 3-16 16-5 1zM21 12l3 3" /><path d="M7 6h11M7 12h6M7 18h2" /></>,
   battle: <><path d="m8 6 18 18M24 6 6 24M5 21l6 6M21 27l6-6" /><circle cx="16" cy="16" r="3" /></>,
