@@ -42,10 +42,11 @@ export function OnlineBattleBoard({ view, side, entries, opponentName, busy, wai
   const blind = view.blind?.[side] === true;
   const forced = view.required?.[side];
   const choosing = view.phase === 'select' && !waiting;
+  const choosingEffect = view.phase === 'target' || view.phase === 'swapReveal' || view.phase === 'intelReveal';
   return <section className="battle-page online-battle-board">
     <div className="battle-heading"><div><p className="eyebrow">BATTLE ARENA</p><h1>ラウンド {view.round} <span>/ 4</span></h1></div><span className="round-pill">オンライン対戦</span></div>
     <div className="life-grid"><LifeBar name="あなた" life={view.life[side]} maxLife={view.maxLife[side]} side="self" /><LifeBar name={opponentName} life={view.life[enemy]} maxLife={view.maxLife[enemy]} side="other" /></div>
-    <div className="selection-board panel">
+    {choosingEffect ? <div className="target-panel panel">{children}</div> : <div className="selection-board panel">
       <div className="hand-block"><div className="hand-block__heading"><h3>{opponentName}のカード</h3><span>残り {opponentIndices.length} 枚</span></div>
         <div className="back-row">{opponentIndices.map((index) => <OpponentCard key={index} view={view} side={side} index={index} />)}</div>
       </div>
@@ -65,6 +66,6 @@ export function OnlineBattleBoard({ view, side, entries, opponentName, busy, wai
           </button>;
         })}</div></> : waiting ? <p role="status">相手のカード決定を待っています…</p> : children}
       </div>
-    </div>
+    </div>}
   </section>;
 }

@@ -5,6 +5,7 @@ import { ChristmasPage, christmasActive } from './portal/ChristmasPage';
 import { santaPublicState } from './game/santa';
 import { santaDeck, santaDeckEntries } from './game/santaDecks';
 import { Card } from './components/Card';
+import { LocalEffectHands } from './components/EffectHands';
 import { BattleDeckDock } from './components/BattleDeckDock';
 import { BattleCardStats } from './components/BattleCardStats';
 import { cardSelectionStats } from './game/cardSelectionStats';
@@ -592,14 +593,17 @@ function App() {
           <div className="button-row">{revealStage === 'backs' && <><p className="reveal-hint">種類と勝敗を見たら、カードをめくろう。</p><button type="button" className="button button--primary" disabled={!canFlip} onClick={() => { playSfx('flip'); setRevealStage('flipping'); }}>{canFlip ? 'カードをめくる' : '勝敗を見てね…'}</button></>}{revealStage === 'fronts' && <button type="button" className="button button--primary" onClick={resolveReveal}>効果を適用する</button>}</div>
         </div>}
 
-        {(ui === 'target-thinking' || ui === 'target-error') && <div className="target-panel panel">{ui === 'target-thinking' ? <LoadingState text="サンタが効果の使いどころを考え中" /> : <><p role="alert">{rewardError}</p><button type="button" className="button button--primary" onClick={() => { setRewardError(''); setUi('target-thinking'); }}>もう一度考える</button></>}</div>}
+        {(ui === 'target-thinking' || ui === 'target-error') && <div className="target-panel panel">
+          <LocalEffectHands players={battle.players} viewer={0} />
+          {ui === 'target-thinking' ? <LoadingState text="サンタが効果の使いどころを考え中" /> : <><p role="alert">{rewardError}</p><button type="button" className="button button--primary" onClick={() => { setRewardError(''); setUi('target-thinking'); }}>もう一度考える</button></>}
+        </div>}
 
         {ui === 'target' && reveal && currentRequest && <div className="target-panel panel">
           <p className="eyebrow">CARD EFFECT</p>
           <h2>{currentRequest.kind === 'allOpponent' ? 'カードの種類を変更しますか？' : `${names[currentRequest.actor]}が対象を選ぶ`}</h2>
           <p>{getCard(reveal.cards[currentRequest.actor].cardId).name}の効果：{getCard(reveal.cards[currentRequest.actor].cardId).text}</p>
-          {currentRequest.kind !== 'allOpponent' && <div className="target-grid">{currentRequest.options.map((instance) => <button type="button" className={`target-card ${selectedTarget === instance.instanceId ? 'is-selected' : ''}`} key={instance.instanceId} aria-pressed={selectedTarget === instance.instanceId} onClick={() => setSelectedTarget(instance.instanceId)}><Card frameId={instance.frameId} card={battleCardDefinition(instance.cardId, instance.trainLevel)} trainLevel={instance.trainLevel} side={currentRequest.kind === 'own' || currentRequest.kind === 'encrypt' || instance.revealedTo?.includes(currentRequest.actor) ? 'front' : 'back'} backType={instance.currentType} /><strong>{typeLabels[instance.currentType]}</strong>{instance.currentType !== instance.originalType && <small>効果で変化</small>}</button>)}</div>}
-          {(currentRequest.kind === 'own' || currentRequest.kind === 'encrypt') && <label>変更後の種類<select value={selectedType} onChange={(event) => setSelectedType(event.target.value as typeof selectedType)}><option value="rock">グー</option><option value="scissors">チョキ</option><option value="paper">パー</option></select></label>}
+          <LocalEffectHands players={battle.players} viewer={currentRequest.actor} request={currentRequest} selected={selectedTarget} onSelect={setSelectedTarget} />
+          {(currentRequest.kind === 'own' || currentRequest.kind === 'encrypt') && <label className="effect-kind-select">変更後の種類<select value={selectedType} onChange={(event) => setSelectedType(event.target.value as typeof selectedType)}><option value="rock">グー</option><option value="scissors">チョキ</option><option value="paper">パー</option></select></label>}
           <div className="button-row">
             {currentRequest.optional && <button type="button" className="button button--ghost" onClick={() => advanceChoice([...roundChoices, {}], choiceStep + 1)}>変更しない</button>}
             <button type="button" className="button button--primary" disabled={currentRequest.kind !== 'allOpponent' && !selectedTarget} onClick={() => currentRequest.kind === 'allOpponent' ? advanceChoice([...roundChoices, { targetId: currentRequest.options[0].instanceId }], choiceStep + 1) : submitChoice()}>{currentRequest.kind === 'allOpponent' ? '残りカードをすべて変更する' : '決定する'}</button>

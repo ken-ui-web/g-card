@@ -7,6 +7,7 @@ import { cardSelectionStats } from '../game/cardSelectionStats';
 import { useScrolledPast } from '../components/useScrolledPast';
 import { BrandIdentity } from '../components/BrandIdentity';
 import { OnlineBattleBoard } from './OnlineBattleBoard';
+import { OnlineEffectPicker } from './OnlineEffectPicker';
 import { LoadingState } from '../components/LoadingState';
 import { SsrGuide } from '../components/SsrGuide';
 import { SoundToggle } from '../components/SoundToggle';
@@ -41,29 +42,6 @@ const battleBackgroundStyle = { '--battle-bg': `url("${import.meta.env.BASE_URL}
 function onlinePool(account: BootstrapData): OnlinePoolItem[] {
   return account.ownedCards.filter((item) => availableCards.some((card) => card.cardId === item.cardId))
     .map((item) => ({ id: item.ownedId, cardId: item.cardId, trainLevel: item.trainLevel, ...(item.frameId ? { frameId: item.frameId } : {}) }));
-}
-
-
-function TargetPicker({ view, side, selected, onSelect, type, onType, onSubmit, busy }: {
-  view: OnlineView; side: 0 | 1; selected: number[]; onSelect: (next: number[]) => void;
-  type: CardType; onType: (next: CardType) => void; onSubmit: () => void; busy: boolean;
-}) {
-  const requests = view.targetRequests ?? [];
-  const ready = requests.length > 0 && requests.every((request, index) => selected[index] !== undefined && (selected[index] >= 0 || request.optional));
-  return <div className="online-target-picker"><p>カード効果の対象を選んでください（20秒）。</p>
-    {requests.map((request, requestIndex) => {
-      const owner = request.kind === 'own' || request.kind === 'swapOwn' || request.kind === 'encrypt' ? side : side === 0 ? 1 : 0;
-      return <div key={requestIndex}><strong>{request.kind === 'swapOwn' ? '自分の交換するカード' : request.kind === 'swapOpponent' ? '相手の交換するカード' : request.kind === 'encrypt' ? '暗号化して変えるカード' : request.kind === 'own' ? '自分のカード' : request.kind === 'allOpponent' ? '相手の残りカードすべて' : '相手のカード'}</strong>
-        <div className="online-targets">{request.kind === 'allOpponent'
-          ? <button className={selected[requestIndex] === request.options[0] ? 'is-selected' : ''} onClick={() => { const next = [...selected]; next[requestIndex] = request.options[0]; onSelect(next); }}>残り{request.options.length}枚を変更する</button>
-          : request.options.map((index) => <button className={selected[requestIndex] === index ? 'is-selected' : ''} key={index} onClick={() => { const next = [...selected]; next[requestIndex] = index; onSelect(next); }}>{view.hidden?.[owner]?.[index] ? '？' : typeLabels[view.types[owner][index]]} · {index + 1}番</button>)}
-          {request.optional && <button className={selected[requestIndex] === -1 ? 'is-selected' : ''} onClick={() => { const next = [...selected]; next[requestIndex] = -1; onSelect(next); }}>変更しない</button>}
-        </div>
-      </div>;
-    })}
-    {requests.some((request) => request.kind === 'own' || request.kind === 'encrypt') && <label>変更後の種類<select value={type} onChange={(event) => onType(event.target.value as CardType)}><option value="rock">グー</option><option value="scissors">チョキ</option><option value="paper">パー</option></select></label>}
-    <button className="button button--primary" disabled={busy || !ready} onClick={onSubmit}>効果を決定する</button>
-  </div>;
 }
 
 
@@ -510,12 +488,12 @@ export function OnlinePage() {
               return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card preview frameId={item.frameId} card={card} trainLevel={item.trainLevel} damage={cardSelectionStats(card, item.trainLevel).damage} width={110} /><strong>{card.name}</strong><BattleCardStats card={card} trainLevel={item.trainLevel} /><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
             })}</div>
           </>}
-        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <>{view.reveal && ['target', 'swapReveal', 'intelReveal'].includes(view.phase) && <div className="online-effect-reveal"><h2>効果発動</h2><p>{view.winner === null ? 'あいこ' : view.winner === mySide ? 'このラウンドは勝ち' : 'このラウンドは負け'}</p><div>{view.reveal.map((pick, index) => <figure key={index}><Card card={battleCardDefinition(pick.card.cardId, pick.card.trainLevel)} trainLevel={pick.card.trainLevel} /><figcaption>{getCard(pick.card.cardId).name}</figcaption></figure>)}</div></div>}<OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
+        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <><OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
           {view.phase === 'reveal' ? <p role="status">お互いのカードを公開中…</p>
-            : view.phase === 'target' && view.targetOwner === mySide && room.meta.protocolVersion === 2 ? <TargetPicker view={view} side={mySide} selected={targetSelections} onSelect={setTargetSelections} type={targetType} onType={setTargetType} onSubmit={() => { void chooseTarget(); }} busy={busy} />
-            : view.phase === 'target' && view.targetOwner === mySide ? <><p>相手の残りカードを1枚選んでください（20秒）。</p><div className="online-targets">{view.types[mySide === 0 ? 1 : 0].map((_, index) => view.used[mySide === 0 ? 1 : 0].includes(index) ? null : <button key={index} onClick={() => { void chooseTarget([index]); }}>{typeLabels[view.types[mySide === 0 ? 1 : 0][index]]} · {index + 1}番</button>)}<button onClick={() => { void chooseTarget([-1]); }}>変更しない</button></div></>
-            : view.phase === 'target' ? <p role="status">相手が対象を選んでいます…</p>
-            : view.phase === 'swapReveal' || view.phase === 'intelReveal' ? <p role="status">カードの情報を確認しています…</p>
+            : view.phase === 'target' || view.phase === 'swapReveal' || view.phase === 'intelReveal' ? <OnlineEffectPicker
+                view={view} side={mySide} entries={entries} legacy={room.meta.protocolVersion !== 2}
+                selected={targetSelections} onSelect={setTargetSelections} type={targetType} onType={setTargetType}
+                onSubmit={selection => { void chooseTarget(selection); }} busy={busy} />
             : view.phase === 'verify' && view.reveal ? <p role="status">次のラウンドを同期中…</p>
             : <p role="status">デッキの最終確認中…</p>}
         </OnlineBattleBoard></>}

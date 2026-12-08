@@ -17,6 +17,23 @@ import { clearTowerDraft, towerDevice } from './towerStorage';
 import './tower.css';
 
 const towerWordmark = `${import.meta.env.BASE_URL}images/tower/tower-wordmark.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
+const seenDefeatKey = 'g-card-tower-seen-defeat';
+
+function TowerDefeat({ floor, highest, onClose }: { floor: number; highest: number; onClose: () => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []);
+  return <section className="tower-panel tower-defeat" aria-labelledby="tower-defeat-title">
+    <p className="eyebrow">タワーモード</p>
+    <h1 id="tower-defeat-title" tabIndex={-1} ref={title}>今回の挑戦は終了</h1>
+    <p>3つのデッキがすべて敗北しました。</p>
+    <dl>
+      <div><dt>今回の到達</dt><dd>{floor}階</dd></div>
+      <div><dt>最高到達</dt><dd>{highest}階</dd></div>
+    </dl>
+    <p>次は登録済みの3デッキで、1階から挑戦できます。</p>
+    <button type="button" className="button button--primary" onClick={onClose}>デッキ登録へ戻る</button>
+  </section>;
+}
 
 function DeckRegistration({ cards, savedDeck, previousDecks, busy, onRegister }: {
   cards: OwnedCard[];
@@ -96,6 +113,10 @@ export function TowerPage({ preview }: { preview: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [seenDefeat, setSeenDefeat] = useState(() => {
+    try { return sessionStorage.getItem(seenDefeatKey); }
+    catch { return null; }
+  });
   const changing = useRef(false);
   const save = status?.save;
   const run = save?.run;
@@ -154,6 +175,13 @@ export function TowerPage({ preview }: { preview: boolean }) {
   };
 
   const last = save?.lastResult;
+  const showDefeat = run?.status === 'failed' && last && seenDefeat !== last.id;
+  const closeDefeat = () => {
+    if (!last) return;
+    setSeenDefeat(last.id);
+    try { sessionStorage.setItem(seenDefeatKey, last.id); }
+    catch { /* The in-memory state still dismisses the result. */ }
+  };
   const choosing = open && !playing && run?.status === 'active';
   return <main className="app-shell portal-shell tower-shell">
     <header className="app-header tower-header"><div className="tower-header-brand"><BrandIdentity />{choosing && <span>タワーモード</span>}</div><nav>{playing && <button type="button" className="text-link" onClick={() => setPlaying(false)}>中断して戻る</button>}<a className="text-link" href={preview ? '#/admin' : '#/home'}>{preview ? '管理者画面' : 'ホーム'}</a><SoundToggle /></nav></header>
@@ -163,6 +191,7 @@ export function TowerPage({ preview }: { preview: boolean }) {
       : !status ? !error && <LoadingState text="タワーの記録を読み込み中" />
       : !open ? <section className="panel tower-intro"><h1>タワーモード</h1><p>タワーは現在公開されていません。</p>{run?.status === 'active' && <button className="button button--ghost" type="button" disabled={busy} onClick={retire}>保存中の挑戦をリタイア</button>}</section>
       : playing && run?.battle ? <TowerArena key={run.battle.id} floor={run.floor} start={run.battle} saving={busy} onFinish={finish} />
+      : showDefeat ? <TowerDefeat floor={run.floor} highest={save.highestFloor} onClose={closeDefeat} />
       : choosing ? <TowerChallenge run={run} owned={new Map(inventory?.cards.map(card => [card.ownedId, card]))} last={last} busy={busy}
         onStart={deck => withDevice(device => void send({ kind: 'start', deck, device }))} onResume={resume} onRetire={retire} />
       : <div className="tower-landing">

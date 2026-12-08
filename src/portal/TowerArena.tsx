@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { playSfx } from '../audio/sfx';
 import { BattleHistory } from '../components/BattleHistory';
 import { Card } from '../components/Card';
+import { LocalEffectHands } from '../components/EffectHands';
 import { LoadingState } from '../components/LoadingState';
 import { battleCardDefinition, typeLabels, type CardType } from '../data/cards';
 import { beginRound, choiceRequests, finishRound, requiredPick, shownDamage, type BattleCard, type BattleState, type PlayerIndex, type RoundChoice } from '../game/battle';
@@ -92,7 +93,6 @@ export function TowerArena({ floor, start, saving, onFinish }: {
 
   const names: [string, string] = ['あなた', cpu.name];
   const own = current.players[0], opponent = current.players[1];
-  const targetSide: PlayerIndex = request?.kind === 'own' || request?.kind === 'encrypt' || request?.kind === 'swapOwn' ? 0 : 1;
   return <section className="battle-page tower-arena">
     <div className="battle-heading"><div><p className="eyebrow">タワー {floor}階</p><h1>{current.outcome === null ? <>ラウンド {current.round} <span>/ 4</span></> : '対戦結果'}</h1></div><span className="round-pill">{cpu.name}</span></div>
     <div className="life-grid">{shown.players.map((player, side) => <div key={side} className={`life life--${side === 0 ? 'self' : 'other'}`}>
@@ -107,14 +107,14 @@ export function TowerArena({ floor, start, saving, onFinish }: {
     </div> : draft.pending && shown.reveal ? <div className="reveal-panel panel">
       <h2>{draft.opened ? shown.reveal.winner === null ? 'あいこ！' : `${names[shown.reveal.winner]}の勝ち！` : '両者のカードが決まりました'}</h2>
       <div className="summary-cards">{shown.reveal.cards.map((card, side) => <div className="summary-cards__entry" key={side}><BattlePicture card={card} state={shown} side={side as PlayerIndex} back={!draft.opened} hidden={!draft.opened && shown.players[side].encrypted && !card.publicType} /><span>{names[side]}</span></div>)}</div>
-      {!draft.opened ? <button className="button button--primary" type="button" onClick={() => { playSfx('flip'); change({ ...draft, opened: true }); }}>カードをオープン</button> : request?.actor === 0 ? <div className="target-panel">
-        <h3>{request.kind === 'swapOwn' ? '交換する自分のカードを選ぶ' : request.kind === 'swapOpponent' ? '交換する相手のカードを選ぶ' : '効果の対象を選ぶ'}</h3>
-        <div className="back-row">{request.options.map((card) => <button key={card.instanceId} type="button" className="select-card" aria-pressed={target === card.instanceId} onClick={() => setTarget(card.instanceId)}>
-          <BattlePicture card={card} state={shown} side={targetSide} back={targetSide === 1 && !card.revealedTo?.includes(0)} hidden={shown.players[targetSide].encrypted && !card.publicType} />
-        </button>)}</div>
-        {(request.kind === 'own' || request.kind === 'encrypt') && <label>変更する種類 <select value={type} onChange={event => setType(event.target.value as CardType)}>{Object.entries(typeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
-        <div className="button-row"><button className="button button--primary" type="button" disabled={!target} onClick={() => chooseTarget(target)}>効果を発動</button>{request.optional && <button className="button button--ghost" type="button" onClick={() => chooseTarget('')}>変更しない</button>}</div>
-      </div> : <LoadingState text="カードの効果を処理中" />}
+      {!draft.opened ? <button className="button button--primary" type="button" onClick={() => { playSfx('flip'); change({ ...draft, opened: true }); }}>カードをオープン</button> : request?.actor === 0 ? <div className="tower-effect-picker">
+        <h3>{request.kind === 'swapOwn' ? '交換する自分のカードを選ぶ' : request.kind === 'swapOpponent' ? '交換する相手のカードを選ぶ' : request.kind === 'allOpponent' ? 'カードの種類を変更しますか？' : '効果の対象を選ぶ'}</h3>
+        <p>{battleCardDefinition(shown.reveal.cards[0].cardId, shown.reveal.cards[0].trainLevel).text}</p>
+        <LocalEffectHands players={shown.players} viewer={0} request={request} selected={target} onSelect={setTarget} />
+        {(request.kind === 'own' || request.kind === 'encrypt') && <label className="effect-kind-select">変更後の種類<select value={type} onChange={event => setType(event.target.value as CardType)}>{Object.entries(typeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+        <div className="button-row"><button className="button button--primary" type="button" disabled={request.kind !== 'allOpponent' && !target}
+          onClick={() => chooseTarget(request.kind === 'allOpponent' ? request.options[0].instanceId : target)}>{request.kind === 'allOpponent' ? '残りカードをすべて変更する' : '効果を発動'}</button>{request.optional && <button className="button button--ghost" type="button" onClick={() => chooseTarget('')}>変更しない</button>}</div>
+      </div> : <>{request && <LocalEffectHands players={shown.players} viewer={0} />}<LoadingState text="カードの効果を処理中" /></>}
     </div> : <div className="selection-board panel">
       <h3>{cpu.name}の残りカード</h3>
       <div className="back-row">{opponent.hand.map(card => <div className="back-card" key={card.instanceId}><BattlePicture card={card} state={current} side={1} back={!card.revealedTo?.includes(0)} hidden={opponent.encrypted && !card.publicType} /></div>)}</div>
