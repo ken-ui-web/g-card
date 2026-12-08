@@ -16,7 +16,7 @@ import { getTower, sendTowerCommand, towerInventory, type TowerStatus } from './
 import { clearTowerDraft, towerDevice } from './towerStorage';
 import './tower.css';
 
-const towerArtUrl = (name: string) => `${import.meta.env.BASE_URL}images/tower/${name}.webp`;
+const towerWordmark = `${import.meta.env.BASE_URL}images/tower/tower-wordmark.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
 
 function DeckRegistration({ cards, savedDeck, busy, onRegister }: { cards: OwnedCard[]; savedDeck: string[]; busy: boolean; onRegister: (decks: string[][]) => void }) {
   const [decks, setDecks] = useState<string[][]>(() => [
@@ -164,7 +164,7 @@ export function TowerPage({ preview }: { preview: boolean }) {
       : <div className="tower-landing">
         <section className="tower-hero" aria-label="タワーモードの進み具合">
           <div className="tower-hero-content">
-            <h1><img className="tower-wordmark" src={towerArtUrl('tower-wordmark')} width={920} height={191} alt="タワーモード" /></h1>
+            <h1><img className="tower-wordmark" src={towerWordmark} width={920} height={175} alt="タワーモード" /></h1>
             <p className="tower-tagline">3つのデッキで、10階を目指そう。</p>
             <p className="tower-best">最高到達 <strong>{save?.highestFloor ? `${save.highestFloor}階` : '—'}</strong></p>
             {isGuest(session) && <p className="tower-best">ゲストの記録はこの端末に保存</p>}

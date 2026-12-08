@@ -1,5 +1,21 @@
+@font-face {
+  font-family: 'Zen Kaku Gothic New';
+  src: url('/images/tower/fonts/zen-kaku-gothic-new-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  src: url('/images/tower/fonts/barlow-condensed-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+002B, U+002D, U+002F-0039;
+}
+
 .tower-shell {
   --tower-content-width: 1440px;
+  --tower-body-font: 'Hiragino Sans', 'Yu Gothic UI', Meiryo, system-ui, sans-serif;
+  --tower-display-font: 'Barlow Condensed', 'Zen Kaku Gothic New', var(--tower-body-font);
   --tower-scenery: url('/images/tower/tower-landscape.webp');
   --tower-frame: url('/images/tower/tower-panel.webp');
   --tower-primary: url('/images/tower/tower-primary.webp');
@@ -8,6 +24,12 @@
   --tower-node-current: url('/images/tower/tower-node-current.webp');
   --tower-slot-art: url('/images/tower/tower-slot.webp');
   overflow: clip;
+  font-family: var(--tower-body-font);
+}
+.tower-shell :is(h1, h2, h3, .button, .text-link, .sound-toggle, .tower-tagline, .tower-deck-label, .tower-best strong, .tower-floors li) {
+  font-family: var(--tower-display-font);
+  font-weight: 700;
+  letter-spacing: .035em;
 }
 .tower-shell > :is(.app-header, .tower-preview, .tower-intro, .tower-landing, .battle-page) {
   width: min(var(--tower-content-width), 100% - clamp(20px, 4vw, 48px));
@@ -56,8 +78,8 @@
 }
 .tower-hero-content { text-shadow: 0 2px 6px #040b1d, 0 1px 15px #040b1d; }
 .tower-hero h1 { margin: 0; font-size: clamp(2.45rem, 5vw, 5rem); line-height: 1.05; }
-.tower-wordmark { display: block; width: min(100%, 465px); height: auto; filter: drop-shadow(1px 5px 7px #06152be0); }
-.tower-tagline { margin: .65rem 0 .75rem; color: #fff4db; font-size: clamp(1rem, 1.7vw, 1.46rem); font-weight: 800; }
+.tower-wordmark { display: block; width: min(100%, 412px); height: auto; filter: drop-shadow(0 2px 4px #06152bb5); }
+.tower-tagline { margin: .65rem 0 .75rem; color: #fff4db; font-size: clamp(1rem, 1.7vw, 1.4rem); }
 .tower-best, .tower-last-result, .tower-result {
   width: fit-content;
   max-width: 100%;
@@ -78,8 +100,8 @@
   background: var(--tower-node) center / contain no-repeat;
   color: #fff0c9;
   text-shadow: 0 1px 4px #000;
-  font-size: clamp(.78rem, 1.65vw, 1.45rem);
-  font-weight: 800;
+  font-size: clamp(.97rem, 1.85vw, 1.58rem);
+  font-variant-numeric: tabular-nums;
 }
 .tower-floors li.is-current {
   background-image: var(--tower-node-current);
@@ -142,7 +164,7 @@
   line-height: 1.26;
 }
 .tower-deck-label::before { position: absolute; inset: 0; content: ''; }
-.tower-deck-label small { font-size: .8em; color: #ecd082; }
+.tower-deck-label small { font-size: .86em; color: #ecd082; }
 .tower-preview-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.26rem, 1vw, .65rem); width: min(100%, 370px); margin-inline: auto; }
 .tower-preview-slots > div { aspect-ratio: 3 / 4; min-width: 0; }
 .tower-empty-card { background: var(--tower-slot-art) center / 100% 100% no-repeat; }
@@ -213,9 +235,9 @@
     background: linear-gradient(165deg, #040c2090, transparent 42%, #070f22bb), var(--tower-scenery) 28% 26% / cover no-repeat;
   }
   .tower-hero h1 { font-size: 2.45rem; }
-  .tower-wordmark { width: min(84%, 390px); }
+  .tower-wordmark { width: min(88%, 360px); }
   .tower-floors { width: min(100%, 490px); margin-inline: auto; gap: .15rem; }
-  .tower-floors li { font-size: clamp(.78rem, 3.3vw, 1.28rem); }
+  .tower-floors li { font-size: clamp(.92rem, 4vw, 1.36rem); }
   .tower-registration, .tower-challenge { border-radius: .9rem; margin: .35rem; }
 }
 @media (max-width: 420px) {
