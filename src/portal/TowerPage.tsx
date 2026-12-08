@@ -18,17 +18,21 @@ import './tower.css';
 
 const towerWordmark = `${import.meta.env.BASE_URL}images/tower/tower-wordmark.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
 
-function DeckRegistration({ cards, savedDeck, busy, onRegister }: { cards: OwnedCard[]; savedDeck: string[]; busy: boolean; onRegister: (decks: string[][]) => void }) {
-  const [decks, setDecks] = useState<string[][]>(() => [
-    initialOwnedSelection(cards.map(card => ({ ...card, id: card.ownedId })), savedDeck),
-    [],
-    [],
-  ]);
+function DeckRegistration({ cards, savedDeck, previousDecks, busy, onRegister }: {
+  cards: OwnedCard[];
+  savedDeck: string[];
+  previousDecks?: string[][];
+  busy: boolean;
+  onRegister: (decks: string[][]) => void;
+}) {
+  const owned = new Map(cards.map(card => [card.ownedId, card]));
+  const [decks, setDecks] = useState<string[][]>(() => previousDecks
+    ? previousDecks.map(deck => deck.filter(id => owned.has(id)))
+    : [initialOwnedSelection(cards.map(card => ({ ...card, id: card.ownedId })), savedDeck), [], []]);
   const [active, setActive] = useState(0);
   const [filter, setFilter] = useState<CardType | 'all'>('all');
   const [message, setMessage] = useState('');
   const editor = useRef<HTMLDialogElement>(null);
-  const owned = new Map(cards.map(card => [card.ownedId, card]));
   const used = new Set(decks.flat());
   const options = cards.filter(({ cardId }) => cardById[cardId] && (filter === 'all' || cardById[cardId].type === filter))
     .sort((a, b) => compareCards(cardById[a.cardId], cardById[b.cardId]) || b.trainLevel - a.trainLevel);
@@ -146,7 +150,7 @@ export function TowerPage({ preview }: { preview: boolean }) {
     if (run?.battle) void send({ kind: 'finish', battleId: run.battle.id, device, rounds });
   });
   const retire = () => {
-    if (window.confirm('この挑戦をリタイアしますか？ 次は1階から挑戦します。最高到達階とGバッジは残ります。')) void send({ kind: 'retire' });
+    if (window.confirm('この挑戦をリタイアしますか？ 次は1階から挑戦します。登録デッキ・最高到達階・Gバッジは残ります。')) void send({ kind: 'retire' });
   };
 
   const last = save?.lastResult;
@@ -175,7 +179,9 @@ export function TowerPage({ preview }: { preview: boolean }) {
           </div>
           <TowerFloorProgress current={1} />
         </section>
-        {inventory ? <DeckRegistration key={save?.revision} cards={inventory.cards} savedDeck={inventory.savedDeck} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} /> : !error && <div className="tower-panel tower-registration"><LoadingState text="所持カードを読み込み中" /></div>}
+        {inventory ? <DeckRegistration key={save?.revision} cards={inventory.cards} savedDeck={inventory.savedDeck}
+          previousDecks={run?.decks ?? save?.lastDecks} busy={busy} onRegister={decks => void send({ kind: 'register', decks })} />
+          : !error && <div className="tower-panel tower-registration"><LoadingState text="所持カードを読み込み中" /></div>}
       </div>}
   </main>;
 }

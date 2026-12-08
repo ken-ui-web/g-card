@@ -31,6 +31,7 @@ export interface TowerSave {
   highestFloor: number;
   badge: boolean;
   run: TowerRun | null;
+  lastDecks?: string[][];
   lastRequest?: string;
   lastResult?: { id: string; floor: number; outcome: 'win' | 'draw' | 'loss' };
 }
@@ -85,7 +86,7 @@ export function changeTower(save: TowerSave, command: TowerCommand, context: {
     return { ...next, run: { decks: command.decks, floor: 1, lost: [], status: 'active', battle: null } };
   }
   if (run?.status !== 'active') throw new Error('進行中の挑戦がありません');
-  if (command.kind === 'retire') return { ...next, run: null };
+  if (command.kind === 'retire') return { ...next, run: null, lastDecks: run.decks };
   if (command.kind === 'start') {
     if (run.battle) throw new Error('進行中の対戦を再開してください');
     if (!Number.isInteger(command.deck) || !run.decks[command.deck] || run.lost.includes(command.deck)) throw new Error('使えるデッキを選んでください');

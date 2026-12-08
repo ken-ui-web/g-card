@@ -1669,7 +1669,7 @@ var GC_ONLINE_ENGINE = (() => {
       return { ...next, run: { decks: command.decks, floor: 1, lost: [], status: "active", battle: null } };
     }
     if (run?.status !== "active") throw new Error("\u9032\u884C\u4E2D\u306E\u6311\u6226\u304C\u3042\u308A\u307E\u305B\u3093");
-    if (command.kind === "retire") return { ...next, run: null };
+    if (command.kind === "retire") return { ...next, run: null, lastDecks: run.decks };
     if (command.kind === "start") {
       if (run.battle) throw new Error("\u9032\u884C\u4E2D\u306E\u5BFE\u6226\u3092\u518D\u958B\u3057\u3066\u304F\u3060\u3055\u3044");
       if (!Number.isInteger(command.deck) || !run.decks[command.deck] || run.lost.includes(command.deck)) throw new Error("\u4F7F\u3048\u308B\u30C7\u30C3\u30AD\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");

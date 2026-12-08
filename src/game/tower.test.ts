@@ -68,5 +68,5 @@ it('advances all ten floors and persists the badge across another run', () => {
   expect(save.highestFloor).toBe(10);
   save = apply(save, { kind: 'register', decks });
   save = apply(save, { kind: 'retire' });
-  expect(save).toMatchObject({ badge: true, highestFloor: 10, run: null });
+  expect(save).toMatchObject({ badge: true, highestFloor: 10, run: null, lastDecks: decks });
 });

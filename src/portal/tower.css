@@ -201,6 +201,8 @@
   border-radius: 1.15rem;
   background: #0a152b;
   box-shadow: 0 1rem 3rem #0206139e;
+  font-family: var(--tower-display-font);
+  font-weight: 700;
 }
 .tower-challenge-opponent {
   position: relative;
@@ -254,24 +256,7 @@
   filter: drop-shadow(0 .55rem .6rem #010409cc);
 }
 .tower-opponent-stage .portal-icon { width: clamp(85px, 13vw, 176px); height: auto; margin-block: 6rem; color: #c4aa6c; }
-.tower-challenge-screen .tower-floors {
-  gap: .22rem;
-  width: 100%;
-  margin: .6rem 0 .2rem;
-  border-bottom: 1px solid #a6b1c079;
-}
-.tower-challenge-screen .tower-floors li {
-  position: relative;
-  aspect-ratio: auto;
-  padding: .32rem .03rem .45rem;
-  background: none;
-  color: #beccdf;
-  filter: none;
-  font-size: clamp(1rem, 2vw, 1.5rem);
-}
-.tower-challenge-screen .tower-floors li.is-current { color: #ffe2a1; }
-.tower-challenge-screen .tower-floors li.is-current::after { position: absolute; inset: auto .12rem -1px; height: 3px; background: #ffc65b; content: ''; }
-.tower-challenge-screen .tower-floors li.is-current span { text-shadow: 0 1px 4px #000; }
+.tower-challenge-screen .tower-floors { margin-block: .6rem .2rem; }
 .tower-challenge-decks { margin: .14rem .14rem .14rem 0; text-align: center; }
 .tower-challenge-decks h2 { margin: .2rem 0 .3rem; font-size: clamp(1.6rem, 2.8vw, 2.5rem); color: #fff5df; }
 .tower-challenge-hint { margin: .3rem 0 .95rem; color: #e2e8f5; font-size: clamp(.83rem, 1.35vw, 1.08rem); }
@@ -332,6 +317,7 @@
   border: 0;
   background: transparent;
   color: #e6dbc1;
+  font: inherit;
   text-decoration: underline;
   text-underline-offset: .27em;
 }
@@ -385,7 +371,6 @@
   .tower-opponent-stage { grid-area: 1 / 1; justify-items: center; width: 100%; }
   .tower-challenge-portrait { height: clamp(260px, 47vw, 370px); width: 55%; margin-inline-start: 23%; }
   .tower-opponent-stage .portal-icon { margin: 2.25rem 0 1.5rem 29%; }
-  .tower-challenge-screen .tower-floors { max-width: none; margin-inline: 0; }
 }
 @media (max-width: 600px) {
   .tower-run-decks article { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'name' 'cards' 'action'; }
