@@ -707,4 +707,5 @@ h1,h2,h3,p{overflow-wrap:anywhere}
 .portal-tower .button { display: inline-flex; align-items: center; gap: .55rem; }
 .tower-badge { display: inline-flex; align-items: center; gap: .55rem; padding: .55rem .8rem; border: 1px solid #eac462; border-radius: .75rem; color: #ffdf92; font-weight: 800; line-height: 1.2; }
 .tower-badge small { font-weight: 600; }
-.tower-badge .portal-icon, .portal-tower .portal-icon { width: 1.75rem; height: 1.75rem; flex: 0 0 auto; }
+.tower-badge img { width: 3rem; height: 3rem; object-fit: contain; flex: 0 0 auto; }
+.portal-tower .portal-icon { width: 1.75rem; height: 1.75rem; flex: 0 0 auto; }
