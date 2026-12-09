@@ -2,8 +2,9 @@
 // rewards live separately. No test answers or Firebase credentials are stored here.
 let GC_CHRISTMAS_REQUEST_CACHE;
 const GC_CHRISTMAS_ID = 'christmas-2026';
+const GC_EVENT_SECOND_KNOWLEDGE_COLUMN = 10;
 const GC_EVENT_HEADERS = {
-  EventProgress: ['eventId', 'email', 'knowledgeDone', 'reflectionDone', 'cpuWins', 'onlineWins', 'frameAwarded', 'updatedAt', 'cpuBattleIds', 'onlineBattleIds'],
+  EventProgress: ['eventId', 'email', 'knowledgeDone', 'reflectionDone', 'cpuWins', 'onlineWins', 'frameAwarded', 'updatedAt', 'cpuBattleIds', 'onlineBattleIds', 'secondKnowledgePassedId'],
   EventTransactions: ['transactionId','writesJson','status','createdAt'],
   CardFusions: ['requestId','email','targetId','materialId','added','refund','createdAt'],
   ChristmasPurchases: ['requestId','email','packId','acquiredJson','createdAt','guaranteedSanta'],
@@ -20,7 +21,7 @@ function gcEventSheet_(name) {
 }
 function gcChristmasDefault_() {
   return { eventId: GC_CHRISTMAS_ID, title: 'Gカード クリスマスイベント', startAt: '', endAt: '', published: false,
-    knowledgeTestId: '', reflectionTestId: '', cpuWins: 3, onlineWins: 3, cpuLife: 160, cpuTraining: 20,
+    knowledgeTestId: '', secondKnowledgeTestId: '', reflectionTestId: '', cpuWins: 3, cpuLife: 160, cpuTraining: 20,
     cpuCards: ['G023','G010','G007','P010'], packPrice: 200, packSize: 3,
     rarityRates: { N: 60, R: 30, SR: 8.5, SSR: 1.5 },
     cardPool: GC_ALL_CARD_IDS.filter(function (id) { const row = GC_CARDS.find(function (card) { return card[0] === id; }); return row[3] !== 'SSR'; }).concat(GC_EVENT_CARD_IDS) };
@@ -33,7 +34,9 @@ function gcChristmasConfig_() {
     const config = JSON.parse(json);
     ['draft','live'].forEach(function (key) {
       const event = config[key];
-      if (event && !event.eventCardsRevision) {
+      if (!event) return;
+      if (typeof event.secondKnowledgeTestId !== 'string') event.secondKnowledgeTestId = '';
+      if (!event.eventCardsRevision) {
         event.cardPool = Array.from(new Set((event.cardPool || []).concat(['C018','P019'])));
         event.eventCardsRevision = 2;
       }
@@ -82,8 +85,13 @@ function gcFramedOwned_(email, cards, frames) {
 function gcChristmasProgress_(email) {
   const sheet = gcEventSheet_('EventProgress'), rows = sheet.getDataRange().getValues();
   const index = rows.findIndex(function (row, i) { return i > 0 && row[0] === GC_CHRISTMAS_ID && String(row[1]).toLowerCase() === email; });
-  return { sheet: sheet, rowNumber: index < 0 ? 0 : index + 1,
-    values: index < 0 ? [GC_CHRISTMAS_ID, email, false, false, 0, 0, false, '', '[]', '[]'] : rows[index] };
+  const values = index < 0 ? [GC_CHRISTMAS_ID, email, false, false, 0, 0, false, '', '[]', '[]', ''] : rows[index].slice(0, GC_EVENT_HEADERS.EventProgress.length);
+  values[GC_EVENT_SECOND_KNOWLEDGE_COLUMN] = values[GC_EVENT_SECOND_KNOWLEDGE_COLUMN] || '';
+  return { sheet: sheet, rowNumber: index < 0 ? 0 : index + 1, values: values,
+    needsSecondKnowledgeHeader: !rows[0][GC_EVENT_SECOND_KNOWLEDGE_COLUMN] };
+}
+function gcChristmasSecondKnowledgeDone_(event, row) {
+  return Boolean(event.secondKnowledgeTestId && row[GC_EVENT_SECOND_KNOWLEDGE_COLUMN] === event.secondKnowledgeTestId);
 }
 function gcChristmasView_(email, preview) {
   const config = gcChristmasConfig_();
@@ -92,24 +100,32 @@ function gcChristmasView_(email, preview) {
   const progress = email && !preview ? gcChristmasProgress_(email).values : [null,null,false,false,0,0,false];
   return Object.assign({}, event, { active: preview || gcChristmasActive_(event), preview: Boolean(preview),
     purchases: email && !preview ? gcChristmasPurchaseCount_(email) : 0,
-    progress: { knowledgeDone: progress[2] === true, reflectionDone: progress[3] === true, cpuWins: Math.min(event.cpuWins, Number(progress[4] || 0)), onlineWins: Math.min(event.onlineWins, Number(progress[5] || 0)), frameAwarded: progress[6] === true } });
+    progress: { knowledgeDone: progress[2] === true, secondKnowledgeDone: gcChristmasSecondKnowledgeDone_(event, progress),
+      reflectionDone: progress[3] === true, cpuWins: Math.min(event.cpuWins, Number(progress[4] || 0)), frameAwarded: progress[6] === true } });
 }
 function gcChristmasRecord_(email, action) {
   const event = gcChristmasConfig_().live;
   if (!gcChristmasActive_(event)) return;
   if (action.startedAt && Date.parse(action.startedAt) < Date.parse(event.startAt)) return;
+  let testColumn, testValue;
+  if (action.kind === 'test') {
+    const perfect = action.maxScore > 0 && action.score === action.maxScore;
+    if (action.testId === event.reflectionTestId) { testColumn = 3; testValue = true; }
+    else if (perfect && action.testId === event.knowledgeTestId) { testColumn = 2; testValue = true; }
+    else if (perfect && action.testId === event.secondKnowledgeTestId) {
+      testColumn = GC_EVENT_SECOND_KNOWLEDGE_COLUMN; testValue = action.testId;
+    } else return;
+  } else if (action.kind !== 'santa' && action.kind !== 'reconcile') return;
   const found = gcChristmasProgress_(email), row = found.values;
   let changed = false;
-  if (action.kind === 'test' && action.testId === event.knowledgeTestId && action.maxScore > 0 && action.score === action.maxScore && row[2] !== true) { row[2] = true; changed = true; }
-  if (action.kind === 'test' && action.testId === event.reflectionTestId && row[3] !== true) { row[3] = true; changed = true; }
-  if ((action.kind === 'santa' || action.kind === 'online') && action.battleId) {
-    const countIndex = action.kind === 'santa' ? 4 : 5, idsIndex = action.kind === 'santa' ? 8 : 9;
-    const ids = JSON.parse(row[idsIndex] || '[]');
-    if (Number(row[countIndex] || 0) < 100 && ids.indexOf(action.battleId) < 0) {
-      ids.push(action.battleId); row[idsIndex] = JSON.stringify(ids); row[countIndex] = Number(row[countIndex] || 0) + 1; changed = true;
+  if (testColumn !== undefined && row[testColumn] !== testValue) { row[testColumn] = testValue; changed = true; }
+  if (action.kind === 'santa' && action.battleId) {
+    const ids = JSON.parse(row[8] || '[]');
+    if (Number(row[4] || 0) < 100 && ids.indexOf(action.battleId) < 0) {
+      ids.push(action.battleId); row[8] = JSON.stringify(ids); row[4] = Number(row[4] || 0) + 1; changed = true;
     }
   }
-  if (row[2] === true && row[3] === true && Number(row[4]) >= event.cpuWins && Number(row[5]) >= event.onlineWins) {
+  if (row[2] === true && gcChristmasSecondKnowledgeDone_(event, row) && row[3] === true && Number(row[4]) >= event.cpuWins) {
     const sheet = gcEventSheet_('PlayerFrames');
     if (!gcFrameRows_(email).some(function (item) { return item.row[1] === GC_CHRISTMAS_ID; })) sheet.appendRow([email, GC_CHRISTMAS_ID, new Date().toISOString(), '', false]);
     if (row[6] !== true) changed = true;
@@ -117,6 +133,9 @@ function gcChristmasRecord_(email, action) {
   }
   if (!changed) return;
   row[7] = new Date().toISOString();
+  if (found.needsSecondKnowledgeHeader) {
+    found.sheet.getRange(1, GC_EVENT_SECOND_KNOWLEDGE_COLUMN + 1).setValue(GC_EVENT_HEADERS.EventProgress[GC_EVENT_SECOND_KNOWLEDGE_COLUMN]);
+  }
   if (found.rowNumber) found.sheet.getRange(found.rowNumber, 1, 1, GC_EVENT_HEADERS.EventProgress.length).setValues([row]); else found.sheet.appendRow(row);
 }
 function gcEquipFrame_(token, payload) {
@@ -164,9 +183,10 @@ function gcAdminChristmas_(token) {
 function gcChristmasValidate_(input, publication) {
   const value = JSON.parse(JSON.stringify(input || {})), initial = gcChristmasDefault_();
   Object.keys(initial).forEach(function (key) { if (value[key] === undefined) value[key] = initial[key]; });
+  delete value.onlineWins;
   value.rarityRates = { N: Number(value.rarityRates && value.rarityRates.N), R: Number(value.rarityRates && value.rarityRates.R), SR: Number(value.rarityRates && value.rarityRates.SR), SSR: Number(value.rarityRates && value.rarityRates.SSR) };
   value.eventId = GC_CHRISTMAS_ID; value.published = false; value.title = String(value.title || '').trim().slice(0, 100);
-  ['cpuWins','onlineWins','cpuLife','cpuTraining','packPrice','packSize'].forEach(function (key) {
+  ['cpuWins','cpuLife','cpuTraining','packPrice','packSize'].forEach(function (key) {
     const max = key === 'cpuLife' ? 9999 : key === 'packPrice' ? 100000 : key === 'cpuTraining' ? 20 : key === 'packSize' ? 10 : 100;
     if (!Number.isInteger(value[key]) || value[key] < (key === 'cpuTraining' ? 0 : 1) || value[key] > max) gcError_('BAD_EVENT', '必要勝利数・CPUの強さ・パックの数値を確認してください');
   });
@@ -178,10 +198,13 @@ function gcChristmasValidate_(input, publication) {
   if (Math.abs(sum - 100) > .001 || Number(value.rarityRates.SSR) <= 0) gcError_('BAD_EVENT', '排出率を合計100%にし、SSRを0%より大きくしてください');
   if (publication) {
     if (!value.title || !Number.isFinite(Date.parse(value.startAt)) || !Number.isFinite(Date.parse(value.endAt)) || Date.parse(value.startAt) >= Date.parse(value.endAt) || Date.parse(value.endAt) < Date.now()) gcError_('BAD_EVENT', '開催期間を確認してください');
-    if (!value.knowledgeTestId || value.knowledgeTestId === value.reflectionTestId) gcError_('BAD_EVENT', '異なる2つのテストを指定してください');
-    const knowledge = gcLearnTestById_(value.knowledgeTestId), reflection = gcLearnTestById_(value.reflectionTestId);
-    if (!knowledge.published || !reflection.published) gcError_('BAD_EVENT', '対象の2つのテストを公開してください');
-    if (!gcLearnQuestions_(knowledge.testId, true).some(function (q) { return q.points > 0; })) gcError_('BAD_EVENT', '知識テストには採点する問題が必要です');
+    const testIds = [value.knowledgeTestId, value.secondKnowledgeTestId, value.reflectionTestId];
+    if (testIds.some(function (id) { return typeof id !== 'string' || !id.trim(); }) || new Set(testIds).size !== 3) gcError_('BAD_EVENT', '知識テスト2つと振り返りテストに、異なる3つのテストを指定してください');
+    const tests = testIds.map(gcLearnTestById_), reflection = tests[2];
+    if (tests.some(function (test) { return !test.published; })) gcError_('BAD_EVENT', '対象の3つのテストを公開してください');
+    if (!tests.slice(0, 2).every(function (test) {
+      return gcLearnQuestions_(test.testId, true).some(function (q) { return q.points > 0; });
+    })) gcError_('BAD_EVENT', '知識テスト1・2にはそれぞれ採点する問題が必要です');
     if (!gcLearnQuestions_(reflection.testId, true).some(function (q) { return q.type === 'paragraph' && q.required; })) gcError_('BAD_EVENT', '振り返りテストに必須の長文記述問題を作成してください');
     const eligible = value.cpuCards.filter(function (id) { return master.find(function (card) { return card.cardId === id; }).rarity !== 'SSR'; });
     if (eligible.length < 3) gcError_('BAD_EVENT', 'サンタCPUがSSR1枚以下のデッキを組めるようにしてください');

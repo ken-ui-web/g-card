@@ -40,7 +40,32 @@ export function AdminChristmas({ session, onDirtyChange }: { session: string; on
   return <section className="panel admin-stage-panel christmas-admin"><p className="eyebrow">CHRISTMAS EVENT</p><h2>クリスマスイベント</h2><p>公開状態：<b>{data.config.live?.published ? '公開中' : '準備中・非公開'}</b>。設定はまず下書きとして保存し、準備できたら一括公開します。停止・再公開しても進捗は消えません。</p>
     <div className="christmas-admin-actions"><button className="button button--ghost" disabled={busy} onClick={() => void save('save')}>{busy ? '保存中…' : '準備中の設定を保存'}</button><a className="button button--ghost" href="#/christmas?preview=1" onClick={(e) => { if (changed) { e.preventDefault(); setError('先に「準備中の設定を保存」を押してください。'); } }}>先生用プレビュー</a><button className="button button--primary" disabled={busy} onClick={() => void save('publish')}>この設定でまとめて公開</button>{data.config.live?.published && <button className="button button--ghost" disabled={busy} onClick={() => void save('pause')}>公開を停止</button>}</div>
     {error && <p role="alert" className="portal-error">{error}</p>}{notice && <p role="status" className="economy-message">{notice}</p>}
-    <fieldset disabled={busy}><legend>開催期間・ミッション</legend><label>イベント名<input value={draft.title} maxLength={100} onChange={(e) => set('title',e.target.value)} /></label><div className="christmas-form-grid">{(['startAt','endAt'] as const).map((key,i) => <label key={key}>{i?'終了日時':'開始日時'}（日本時間）<input type="datetime-local" value={localDate(draft[key])} onChange={(e) => set(key,e.target.value ? new Date(`${e.target.value}:00+09:00`).toISOString() : '')} /></label>)}</div><div className="christmas-form-grid">{(['knowledgeTestId','reflectionTestId'] as const).map((key,i) => <label key={key}>{i?'振り返りテスト（必須記述を提出）':'知識テスト（満点）'}<select value={draft[key]} onChange={(e) => set(key,e.target.value)}><option value="">選んでください</option>{data.tests.map((test) => <option key={test.testId} value={test.testId}>{test.title}{test.published?'':'（未公開）'}</option>)}</select></label>)}</div><p>2つとも通常のテスト機能で作成してください。振り返りテストには必須の「長文記述」を入れます。自由記述本文は保存しません。</p><div className="christmas-form-grid">{(['cpuWins','onlineWins'] as const).map((key,i) => <label key={key}>{i?'オンライン':'サンタCPU'}の必要勝利数<input type="number" min={1} max={100} value={draft[key]} onChange={(e) => set(key,Number(e.target.value))} /></label>)}</div></fieldset>
+    <fieldset disabled={busy}>
+      <legend>開催期間・ミッション</legend>
+      <label>イベント名<input value={draft.title} maxLength={100} onChange={(e) => set('title', e.target.value)} /></label>
+      <div className="christmas-form-grid">
+        {(['startAt', 'endAt'] as const).map((key, i) => <label key={key}>{i ? '終了日時' : '開始日時'}（日本時間）
+          <input type="datetime-local" value={localDate(draft[key])} onChange={(e) => set(key, e.target.value ? new Date(`${e.target.value}:00+09:00`).toISOString() : '')} />
+        </label>)}
+      </div>
+      <div className="christmas-form-grid">
+        {([
+          ['knowledgeTestId', '知識テスト1（満点）'],
+          ['secondKnowledgeTestId', '知識テスト2（満点）'],
+          ['reflectionTestId', '振り返りテスト（必須記述を提出）'],
+        ] as const).map(([key, label]) => <label key={key}>{label}
+          <select value={draft[key] ?? ''} onChange={(e) => set(key, e.target.value)}>
+            <option value="">選んでください</option>
+            {data.tests.map((test) => <option key={test.testId} value={test.testId}>{test.title}{test.published ? '' : '（未公開）'}</option>)}
+          </select>
+        </label>)}
+      </div>
+      <p>通常のテスト機能で別々に作成・公開してください。知識テストには採点問題、振り返りテストには必須の「長文記述」を入れます。</p>
+      {data.config.live?.published && !data.config.live.secondKnowledgeTestId && <p className="economy-message">知識テスト2を指定して再公開すると、公開設定に反映されます。</p>}
+      <div className="christmas-form-grid"><label>サンタCPUの必要勝利数
+        <input type="number" min={1} max={100} value={draft.cpuWins} onChange={(e) => set('cpuWins', Number(e.target.value))} />
+      </label></div>
+    </fieldset>
     <fieldset disabled={busy}><legend>サンタCPU</legend><div className="christmas-form-grid"><label>最大ライフ<input type="number" min={1} max={9999} value={draft.cpuLife} onChange={(e) => set('cpuLife',Number(e.target.value))} /></label><label>筋トレ値（各カードの上限まで）<input type="number" min={0} max={20} value={draft.cpuTraining} onChange={(e) => set('cpuTraining',Number(e.target.value))} /></label></div><p>対戦ごとに以下の5種類から抽選します。サンタアッパーは固定・白銀フレーム装着。限定SRは合成済みの性能です。グーカードの筋トレは上記の設定を使います。</p><ul className="santa-deck-presets">{santaDecks.map(deck => <li key={deck.id}><div><strong>案{deck.id} · {deck.name}</strong><b>{deck.weight}%</b></div><p>{deck.cards.map(id => getCard(id).name).join(' ／ ')}</p></li>)}</ul></fieldset>
     <fieldset disabled={busy}><legend>クリスマス限定パック</legend><div className="christmas-form-grid"><label>価格（G）<input type="number" min={1} max={100000} value={draft.packPrice} onChange={(e) => set('packPrice',Number(e.target.value))} /></label><label>1パックの枚数<input type="number" min={1} max={10} value={draft.packSize} onChange={(e) => set('packSize',Number(e.target.value))} /></label></div><div className="christmas-form-grid">{['N','R','SR','SSR'].map((rarity) => <label key={rarity}>{rarity}の排出率（%）<input type="number" min={0} max={100} step="0.1" value={draft.rarityRates[rarity]} onChange={(e) => set('rarityRates',{ ...draft.rarityRates,[rarity]:Number(e.target.value) })} /></label>)}</div><p>合計 {Object.values(draft.rarityRates).reduce((sum,n) => sum+n,0)}%。サンタアッパー・スノーブレード・聖夜のプレゼントを収録し、SRにも排出率を設定してください。累計3パック目にサンタアッパー1枚確定（1人1回）です。SSRがサンタアッパーだけなら、SSR当選時は必ずサンタアッパーが出ます。</p>{cards('cardPool')}</fieldset>
   </section>;

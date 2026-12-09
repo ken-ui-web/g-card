@@ -48,11 +48,12 @@ export function ChristmasPage() {
     return () => { cancelled = true; };
   }, [session, guest, preview]);
   const active = christmasActive(event), p = event?.progress;
+  const testLink = (id: string) => id ? `#/tests?testId=${encodeURIComponent(id)}` : '';
   const missions = event ? [
-    { title:'特別テストで満点', done:p?.knowledgeDone, count:p?.knowledgeDone?1:0, total:1, href:`#/tests?testId=${encodeURIComponent(event.knowledgeTestId)}`, label:'テストに挑戦' },
-    { title:'今年の振り返り・来年の抱負を提出', done:p?.reflectionDone, count:p?.reflectionDone?1:0, total:1, href:`#/tests?testId=${encodeURIComponent(event.reflectionTestId)}`, label:'振り返りを提出' },
+    { title:'特別テスト1で満点', done:p?.knowledgeDone, count:p?.knowledgeDone?1:0, total:1, href:testLink(event.knowledgeTestId), label:'テスト1に挑戦' },
+    { title:'特別テスト2で満点', done:p?.secondKnowledgeDone, count:p?.secondKnowledgeDone?1:0, total:1, href:testLink(event.secondKnowledgeTestId), label:'テスト2に挑戦' },
+    { title:'今年の振り返り・来年の抱負を提出', done:p?.reflectionDone, count:p?.reflectionDone?1:0, total:1, href:testLink(event.reflectionTestId), label:'振り返りを提出' },
     { title:'最強サンタに勝つ', done:(p?.cpuWins??0)>=event.cpuWins, count:p?.cpuWins??0, total:event.cpuWins, href:preview?'#/battle?santa=1&preview=1':'#/battle?santa=1', label:'サンタに挑戦' },
-    { title:'オンライン対戦で勝つ', done:(p?.onlineWins??0)>=event.onlineWins, count:p?.onlineWins??0, total:event.onlineWins, href:'#/online', label:'友達と対戦' },
   ] : [];
   const completed = missions.filter((mission) => mission.done).length;
 
@@ -92,9 +93,9 @@ export function ChristmasPage() {
             <span className="christmas-mission__number" aria-hidden="true">{mission.done ? '✓' : `0${index+1}`}</span>
             <div className="christmas-mission__heading"><h3>{mission.title}</h3><span>{mission.count} / {mission.total}</span></div>
             <progress value={mission.count} max={mission.total} aria-label={mission.title} />
-            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && !guest ? <a className="button button--ghost" href={mission.href}>{mission.label} →</a> : null}</div>
+            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && !guest ? (mission.href ? <a className="button button--ghost" href={mission.href}>{mission.label} →</a> : <span>準備中</span>) : null}</div>
           </article>)}</div>
-          <p className="christmas-missions__note">通常の勝利を集計します。不戦勝・管理者テスト対戦は対象外です。必須の自由記述を入力して提出すると、振り返りミッション達成となります。</p>
+          <p className="christmas-missions__note">開催期間中に、2つの特別テストでそれぞれ満点を取ろう。振り返りは必須の自由記述を提出すると達成です。</p>
           {p?.frameAwarded && <a className="button button--primary" href="#/collection">フレーム獲得済み · 装着する →</a>}
         </section>
 

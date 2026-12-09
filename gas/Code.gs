@@ -24,7 +24,7 @@ const GC_HEADERS = {
   AdminAdjustments: ['requestId', 'adminEmail', 'targetEmail', 'delta', 'reason', 'balanceAfter', 'createdAt'],
   AdminActions: ['requestId', 'adminEmail', 'targetEmail', 'action', 'before', 'after', 'createdAt'],
   Settings: ['key', 'value', 'description'],
-  EventProgress: ['eventId', 'email', 'knowledgeDone', 'reflectionDone', 'cpuWins', 'onlineWins', 'frameAwarded', 'updatedAt', 'cpuBattleIds', 'onlineBattleIds'],
+  EventProgress: ['eventId', 'email', 'knowledgeDone', 'reflectionDone', 'cpuWins', 'onlineWins', 'frameAwarded', 'updatedAt', 'cpuBattleIds', 'onlineBattleIds', 'secondKnowledgePassedId'],
   PlayerFrames: ['email', 'frameId', 'acquiredAt', 'equippedOwnedId', 'noticeSeen'],
 };
 
@@ -1919,10 +1919,7 @@ function gcOnlineAwardOne_(row, side, noReward) {
   const battleId = String(row[0]);
   const log = gcSheet_('BattleLog');
   const existing = gcBattleLogEntry_(battleId, email);
-  if (existing) {
-    if (!noReward && existing[5] === 'win') gcChristmasRecord_(email, { kind: 'online', battleId: battleId, startedAt: String(row[10]) });
-    return;
-  }
+  if (existing) return;
   if (noReward) {
     const other = gcFindUser_(opponent);
     log.appendRow([battleId, email, 'online', row[1], '', result, other ? String(other.values[4] || other.values[5] || '') : '', 0, new Date().toISOString()]);
@@ -1953,7 +1950,6 @@ function gcOnlineAwardOne_(row, side, noReward) {
   const opponentRecord = gcFindUser_(opponent);
   const opponentName = opponentRecord ? String(opponentRecord.values[5] || '') : '';
   log.appendRow([battleId, email, 'online', row[1], '', result, opponentName, award, new Date().toISOString()]);
-  if (result === 'win') gcChristmasRecord_(email, { kind: 'online', battleId: battleId, startedAt: String(row[10]) });
 }
 
 function gcOnlineValidateDeck_(identity, mode, deck) {
