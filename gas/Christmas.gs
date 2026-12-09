@@ -21,7 +21,7 @@ function gcEventSheet_(name) {
 }
 function gcChristmasDefault_() {
   return { eventId: GC_CHRISTMAS_ID, title: 'Gカード クリスマスイベント', startAt: '', endAt: '', published: false,
-    knowledgeTestId: '', secondKnowledgeTestId: '', reflectionTestId: '', cpuWins: 3, cpuLife: 160, cpuTraining: 20,
+    knowledgeTestId: '', secondKnowledgeTestId: '', cpuWins: 3, cpuLife: 160, cpuTraining: 20,
     cpuCards: ['G023','G010','G007','P010'], packPrice: 200, packSize: 3,
     rarityRates: { N: 60, R: 30, SR: 8.5, SSR: 1.5 },
     cardPool: GC_ALL_CARD_IDS.filter(function (id) { const row = GC_CARDS.find(function (card) { return card[0] === id; }); return row[3] !== 'SSR'; }).concat(GC_EVENT_CARD_IDS) };
@@ -35,6 +35,7 @@ function gcChristmasConfig_() {
     ['draft','live'].forEach(function (key) {
       const event = config[key];
       if (!event) return;
+      delete event.reflectionTestId;
       if (typeof event.secondKnowledgeTestId !== 'string') event.secondKnowledgeTestId = '';
       if (!event.eventCardsRevision) {
         event.cardPool = Array.from(new Set((event.cardPool || []).concat(['C018','P019'])));
@@ -98,20 +99,20 @@ function gcChristmasView_(email, preview) {
   const event = preview ? config.draft : config.live;
   if (!event || !preview && !event.published) return null;
   const progress = email && !preview ? gcChristmasProgress_(email).values : [null,null,false,false,0,0,false];
+  const purchases = email && !preview ? gcChristmasPurchases_(email) : [];
   return Object.assign({}, event, { active: preview || gcChristmasActive_(event), preview: Boolean(preview),
-    purchases: email && !preview ? gcChristmasPurchaseCount_(email) : 0,
+    purchases: purchases.length,
     progress: { knowledgeDone: progress[2] === true, secondKnowledgeDone: gcChristmasSecondKnowledgeDone_(event, progress),
-      reflectionDone: progress[3] === true, cpuWins: Math.min(event.cpuWins, Number(progress[4] || 0)), frameAwarded: progress[6] === true } });
+      packPurchased: gcChristmasPackPurchased_(event, purchases), cpuWins: Math.min(event.cpuWins, Number(progress[4] || 0)), frameAwarded: progress[6] === true } });
 }
 function gcChristmasRecord_(email, action) {
   const event = gcChristmasConfig_().live;
-  if (!gcChristmasActive_(event)) return;
+  if (!event || action.kind !== 'reconcile' && !gcChristmasActive_(event)) return;
   if (action.startedAt && Date.parse(action.startedAt) < Date.parse(event.startAt)) return;
   let testColumn, testValue;
   if (action.kind === 'test') {
     const perfect = action.maxScore > 0 && action.score === action.maxScore;
-    if (action.testId === event.reflectionTestId) { testColumn = 3; testValue = true; }
-    else if (perfect && action.testId === event.knowledgeTestId) { testColumn = 2; testValue = true; }
+    if (perfect && action.testId === event.knowledgeTestId) { testColumn = 2; testValue = true; }
     else if (perfect && action.testId === event.secondKnowledgeTestId) {
       testColumn = GC_EVENT_SECOND_KNOWLEDGE_COLUMN; testValue = action.testId;
     } else return;
@@ -125,10 +126,11 @@ function gcChristmasRecord_(email, action) {
       ids.push(action.battleId); row[8] = JSON.stringify(ids); row[4] = Number(row[4] || 0) + 1; changed = true;
     }
   }
-  if (row[2] === true && gcChristmasSecondKnowledgeDone_(event, row) && row[3] === true && Number(row[4]) >= event.cpuWins) {
+  if (row[6] !== true && row[2] === true && gcChristmasSecondKnowledgeDone_(event, row) && Number(row[4]) >= event.cpuWins &&
+    gcChristmasPackPurchased_(event, gcChristmasPurchases_(email))) {
     const sheet = gcEventSheet_('PlayerFrames');
     if (!gcFrameRows_(email).some(function (item) { return item.row[1] === GC_CHRISTMAS_ID; })) sheet.appendRow([email, GC_CHRISTMAS_ID, new Date().toISOString(), '', false]);
-    if (row[6] !== true) changed = true;
+    changed = true;
     row[6] = true;
   }
   if (!changed) return;
@@ -184,6 +186,7 @@ function gcChristmasValidate_(input, publication) {
   const value = JSON.parse(JSON.stringify(input || {})), initial = gcChristmasDefault_();
   Object.keys(initial).forEach(function (key) { if (value[key] === undefined) value[key] = initial[key]; });
   delete value.onlineWins;
+  delete value.reflectionTestId;
   value.rarityRates = { N: Number(value.rarityRates && value.rarityRates.N), R: Number(value.rarityRates && value.rarityRates.R), SR: Number(value.rarityRates && value.rarityRates.SR), SSR: Number(value.rarityRates && value.rarityRates.SSR) };
   value.eventId = GC_CHRISTMAS_ID; value.published = false; value.title = String(value.title || '').trim().slice(0, 100);
   ['cpuWins','cpuLife','cpuTraining','packPrice','packSize'].forEach(function (key) {
@@ -198,14 +201,13 @@ function gcChristmasValidate_(input, publication) {
   if (Math.abs(sum - 100) > .001 || Number(value.rarityRates.SSR) <= 0) gcError_('BAD_EVENT', '排出率を合計100%にし、SSRを0%より大きくしてください');
   if (publication) {
     if (!value.title || !Number.isFinite(Date.parse(value.startAt)) || !Number.isFinite(Date.parse(value.endAt)) || Date.parse(value.startAt) >= Date.parse(value.endAt) || Date.parse(value.endAt) < Date.now()) gcError_('BAD_EVENT', '開催期間を確認してください');
-    const testIds = [value.knowledgeTestId, value.secondKnowledgeTestId, value.reflectionTestId];
-    if (testIds.some(function (id) { return typeof id !== 'string' || !id.trim(); }) || new Set(testIds).size !== 3) gcError_('BAD_EVENT', '知識テスト2つと振り返りテストに、異なる3つのテストを指定してください');
-    const tests = testIds.map(gcLearnTestById_), reflection = tests[2];
-    if (tests.some(function (test) { return !test.published; })) gcError_('BAD_EVENT', '対象の3つのテストを公開してください');
-    if (!tests.slice(0, 2).every(function (test) {
+    const testIds = [value.knowledgeTestId, value.secondKnowledgeTestId];
+    if (testIds.some(function (id) { return typeof id !== 'string' || !id.trim(); }) || new Set(testIds).size !== 2) gcError_('BAD_EVENT', '異なる2つの知識テストを指定してください');
+    const tests = testIds.map(gcLearnTestById_);
+    if (tests.some(function (test) { return !test.published; })) gcError_('BAD_EVENT', '対象の2つのテストを公開してください');
+    if (!tests.every(function (test) {
       return gcLearnQuestions_(test.testId, true).some(function (q) { return q.points > 0; });
     })) gcError_('BAD_EVENT', '知識テスト1・2にはそれぞれ採点する問題が必要です');
-    if (!gcLearnQuestions_(reflection.testId, true).some(function (q) { return q.type === 'paragraph' && q.required; })) gcError_('BAD_EVENT', '振り返りテストに必須の長文記述問題を作成してください');
     const eligible = value.cpuCards.filter(function (id) { return master.find(function (card) { return card.cardId === id; }).rarity !== 'SSR'; });
     if (eligible.length < 3) gcError_('BAD_EVENT', 'サンタCPUがSSR1枚以下のデッキを組めるようにしてください');
   }
@@ -271,8 +273,29 @@ function gcEventStorageStatus_() {
 function gcFusionTargets_(email) {
   return gcEventSheet_('CardFusions').getDataRange().getValues().slice(1).filter(function (row) { return String(row[1]).toLowerCase() === email; }).map(function (row) { return String(row[2]); });
 }
+function gcChristmasPurchases_(email) {
+  return gcEventSheet_('ChristmasPurchases').getDataRange().getValues().slice(1).filter(function (row) {
+    return row[2] === GC_CHRISTMAS_ID && String(row[1]).toLowerCase() === email;
+  });
+}
 function gcChristmasPurchaseCount_(email) {
-  return gcEventSheet_('ChristmasPurchases').getDataRange().getValues().slice(1).filter(function (row) { return String(row[1]).toLowerCase() === email; }).length;
+  return gcChristmasPurchases_(email).length;
+}
+function gcChristmasPackPurchased_(event, purchases) {
+  const start = Date.parse(event.startAt), end = Date.parse(event.endAt);
+  return purchases.some(function (receipt) {
+    const timestamp = new Date(receipt[4]).getTime();
+    return timestamp >= start && timestamp <= end;
+  });
+}
+function gcChristmasPackResult_(identity, acquired, guaranteedSanta) {
+  // The purchase receipt survives an interrupted response and can complete the mission on retry.
+  try { gcChristmasRecord_(identity.email, { kind: 'reconcile' }); }
+  catch (_) {
+    // The purchase is complete even if the separate reward write needs recovery.
+    console.warn('Christmas frame reward will be reconciled from the purchase receipt');
+  }
+  return gcState_(identity, { acquired: acquired, guaranteedSanta: guaranteedSanta });
 }
 function gcFuseCard_(token, payload, requestId) {
   const identity = gcSession_(token, false); gcEconomyAccess_(identity); gcRequestId_(requestId);
@@ -320,7 +343,9 @@ function gcFuseCard_(token, payload, requestId) {
 function gcOpenChristmasPack_(identity, pack, requestId) {
   const log = gcEventSheet_('ChristmasPurchases'), logs = log.getDataRange().getValues().slice(1);
   const prior = logs.find(function (row) { return row[0] === requestId && String(row[1]).toLowerCase() === identity.email; });
-  if (prior) return gcState_(identity, { acquired: JSON.parse(prior[3]), guaranteedSanta: prior[5] === true });
+  if (prior) return gcChristmasPackResult_(identity, JSON.parse(prior[3]), prior[5] === true);
+  const now = new Date().toISOString();
+  if (!gcChristmasActive_(gcChristmasConfig_().live, Date.parse(now))) gcError_('NOT_FOR_SALE', 'このパックは購入できません');
   const counter = gcCounter_(identity.email, gcToday_());
   if (Number(counter.values[5] || 0) >= gcNumber_(identity.settings, 'packDailyLimit', 10, 0, 1000)) gcError_('DAILY_LIMIT', '今日のパック購入上限に達しました');
   const record = gcFindUser_(identity.email), user = gcUserObject_(record);
@@ -328,7 +353,7 @@ function gcOpenChristmasPack_(identity, pack, requestId) {
   const master = gcCardMaster_(), pool = master.filter(function (card) { return pack.cardPool.indexOf(card.cardId) >= 0; });
   const rates = Object.keys(pack.rarityRates).filter(function (rarity) { return Number(pack.rarityRates[rarity]) > 0; }).map(function (rarity) { return { rate: Number(pack.rarityRates[rarity]), cards: pool.filter(function (card) { return card.rarity === rarity; }) }; });
   if (!Number.isInteger(pack.cardsPerPack) || pack.cardsPerPack < 1 || pack.cardsPerPack > 10 || !rates.length || rates.some(function (rate) { return !rate.cards.length || !Number.isFinite(rate.rate); }) || Math.abs(rates.reduce(function (sum, rate) { return sum + rate.rate; }, 0) - 100) > .001) gcError_('BAD_PACK', 'パックの設定を先生に確認してください');
-  const guaranteed = logs.filter(function (row) { return String(row[1]).toLowerCase() === identity.email; }).length === 2;
+  const guaranteed = logs.filter(function (row) { return row[2] === pack.packId && String(row[1]).toLowerCase() === identity.email; }).length === 2;
   const santa = pool.find(function (card) { return card.cardId === 'G023'; });
   if (!santa) gcError_('BAD_PACK', 'サンタアッパーの収録設定を確認してください');
   const acquired = [];
@@ -341,7 +366,7 @@ function gcOpenChristmasPack_(identity, pack, requestId) {
     }
     acquired.push({ ownedId: Utilities.getUuid(), cardId: selected.cardId, trainLevel: 0, trainingSpent: 0, rarity: selected.rarity });
   }
-  const now = new Date().toISOString(), ownedSheet = gcSheet_('OwnedCards'), pointLog = gcSheet_('PointLog');
+  const ownedSheet = gcSheet_('OwnedCards'), pointLog = gcSheet_('PointLog');
   user.gPoint = Number(user.gPoint || 0) - pack.price; user.updatedAt = now;
   counter.values[5] = Number(counter.values[5] || 0) + 1;
   gcCommitEvent_([
@@ -352,5 +377,5 @@ function gcOpenChristmasPack_(identity, pack, requestId) {
     { sheet: pointLog, row: pointLog.getLastRow() + 1, values: [[Utilities.getUuid(), identity.email, -pack.price, 'open_pack', requestId, user.gPoint, now]] },
     { sheet: log, row: log.getLastRow() + 1, values: [[requestId, identity.email, pack.packId, JSON.stringify(acquired), now, guaranteed]] },
   ]);
-  return gcState_(identity, { acquired: acquired, guaranteedSanta: guaranteed });
+  return gcChristmasPackResult_(identity, acquired, guaranteed);
 }

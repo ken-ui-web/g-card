@@ -27,8 +27,8 @@ export interface OwnedCard { fusionUsed?: boolean; frameId?: string; ownedId: st
 export interface CardMaster { cardId: string; name: string; type: string; rarity: string; image: string; text: string; effects: { type: string; amount?: number }[]; trainingMultiplier: number; trainingBonus: number; shopPrice: number | null; inPack: boolean; active: boolean }
 export interface PackMaster { eventId?: string; packId: string; name: string; price: number; cardsPerPack: number; rarityRates: Record<string, number>; cardPool: string[]; pityCount: number; imageKey?: string }
 export interface PlayerFrame { frameId: string; acquiredAt: string; equippedOwnedId: string; noticeSeen: boolean }
-export interface ChristmasConfig { eventId: string; title: string; startAt: string; endAt: string; published: boolean; knowledgeTestId: string; secondKnowledgeTestId: string; reflectionTestId: string; cpuWins: number; cpuLife: number; cpuTraining: number; cpuCards: string[]; packPrice: number; packSize: number; rarityRates: Record<string, number>; cardPool: string[] }
-export interface ChristmasEvent extends ChristmasConfig { purchases?: number; active: boolean; preview: boolean; progress: { knowledgeDone: boolean; secondKnowledgeDone: boolean; reflectionDone: boolean; cpuWins: number; frameAwarded: boolean } }
+export interface ChristmasConfig { eventId: string; title: string; startAt: string; endAt: string; published: boolean; knowledgeTestId: string; secondKnowledgeTestId: string; cpuWins: number; cpuLife: number; cpuTraining: number; cpuCards: string[]; packPrice: number; packSize: number; rarityRates: Record<string, number>; cardPool: string[] }
+export interface ChristmasEvent extends ChristmasConfig { purchases?: number; active: boolean; preview: boolean; progress: { knowledgeDone: boolean; secondKnowledgeDone: boolean; packPurchased: boolean; cpuWins: number; frameAwarded: boolean } }
 export interface PublicShopConfig {
   christmas?: ChristmasEvent | null;
   cards: { cardId: string; shopPrice: number | null; active: boolean; inPack: boolean }[];

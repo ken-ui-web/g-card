@@ -792,6 +792,7 @@ function gcBootstrap_(token) {
   const policy = user.trainingPolicyJson ? JSON.parse(user.trainingPolicyJson) : null;
   const frames = gcFrames_(identity.email);
   const owned = gcOwned_(identity.email, frames);
+  const christmas = gcChristmasView_(identity.email, false);
   return {
       profile: { nickname: String(user.name || (identity.admin ? user.nickname || '先生' : '')).trim(), role: identity.admin ? 'admin' : 'student', gPoint: Number(user.gPoint || 0), maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0) },
       needsNickname: false,
@@ -807,7 +808,7 @@ function gcBootstrap_(token) {
       cardMaster: gcChristmasCards_(identity, owned),
       lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
       packs: gcChristmasPacks_(gcPackMaster_()),
-      frames: frames, christmas: gcChristmasView_(identity.email, false), christmasPurchases: gcChristmasPurchaseCount_(identity.email),
+      frames: frames, christmas: christmas, christmasPurchases: christmas ? christmas.purchases : gcChristmasPurchaseCount_(identity.email),
       tower: gcTowerSummary_(identity.email),
       battleConfig: gcBattleConfigRows_(),
       missions: gcMissionState_(identity.email, today),
@@ -958,11 +959,12 @@ function gcState_(identity, extra, snapshot) {
   const user = snapshot.user || gcUserObject_(gcFindUser_(identity.email));
   const counter = snapshot.counter || gcCounter_(identity.email, gcToday_(), false).values;
   const frames = snapshot.frames || gcFrames_(identity.email);
+  const christmas = gcChristmasView_(identity.email, false);
   return Object.assign({
     gPoint: Number(user.gPoint || 0), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0),
     maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100),
     ownedCards: snapshot.ownedCards || gcOwned_(identity.email, frames), lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
-    frames: frames, christmas: gcChristmasView_(identity.email, false), christmasPurchases: gcChristmasPurchaseCount_(identity.email),
+    frames: frames, christmas: christmas, christmasPurchases: christmas ? christmas.purchases : gcChristmasPurchaseCount_(identity.email),
     missions: gcMissionState_(identity.email, gcToday_()),
     daily: { cpuRewards: Number(counter[2] || 0), onlineRewards: Number(counter[3] || 0), packsBought: Number(counter[5] || 0) },
   }, extra || {});
@@ -1175,7 +1177,7 @@ function gcOpenPack_(token, payload, requestId) {
       const cached = gcCachedResult_(identity.email, 'open_pack', requestId);
       if (cached) return cached;
       const eventReceipt = gcEventSheet_('ChristmasPurchases').getDataRange().getValues().slice(1).find(function (row) { return row[0] === requestId && String(row[1]).toLowerCase() === identity.email; });
-      if (eventReceipt) return gcState_(identity, { acquired: JSON.parse(eventReceipt[3]), guaranteedSanta: eventReceipt[5] === true });
+      if (eventReceipt) return gcChristmasPackResult_(identity, JSON.parse(eventReceipt[3]), eventReceipt[5] === true);
       const acquired = gcOwned_(identity.email).filter(function (card) { return card.source === 'pack:' + requestId; });
       return gcState_(identity, { acquired: acquired });
     }

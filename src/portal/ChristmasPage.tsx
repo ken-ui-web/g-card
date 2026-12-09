@@ -52,7 +52,8 @@ export function ChristmasPage() {
   const missions = event ? [
     { title:'特別テスト1で満点', done:p?.knowledgeDone, count:p?.knowledgeDone?1:0, total:1, href:testLink(event.knowledgeTestId), label:'テスト1に挑戦' },
     { title:'特別テスト2で満点', done:p?.secondKnowledgeDone, count:p?.secondKnowledgeDone?1:0, total:1, href:testLink(event.secondKnowledgeTestId), label:'テスト2に挑戦' },
-    { title:'今年の振り返り・来年の抱負を提出', done:p?.reflectionDone, count:p?.reflectionDone?1:0, total:1, href:testLink(event.reflectionTestId), label:'振り返りを提出' },
+    { title:'クリスマス限定パックを1回購入', done:p?.packPurchased, count:p?.packPurchased?1:0, total:1,
+      href:preview?'#christmas-pack':'#/shop?tab=pack', label:preview?'限定パックを見る':'ショップへ' },
     { title:'最強サンタに勝つ', done:(p?.cpuWins??0)>=event.cpuWins, count:p?.cpuWins??0, total:event.cpuWins, href:preview?'#/battle?santa=1&preview=1':'#/battle?santa=1', label:'サンタに挑戦' },
   ] : [];
   const completed = missions.filter((mission) => mission.done).length;
@@ -93,9 +94,11 @@ export function ChristmasPage() {
             <span className="christmas-mission__number" aria-hidden="true">{mission.done ? '✓' : `0${index+1}`}</span>
             <div className="christmas-mission__heading"><h3>{mission.title}</h3><span>{mission.count} / {mission.total}</span></div>
             <progress value={mission.count} max={mission.total} aria-label={mission.title} />
-            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && !guest ? (mission.href ? <a className="button button--ghost" href={mission.href}>{mission.label} →</a> : <span>準備中</span>) : null}</div>
+            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && !guest ? (mission.href ?
+              <a className="button button--ghost" href={mission.href} onClick={mission.href === '#christmas-pack' ? (e) => jumpTo(e, 'christmas-pack') : undefined}>{mission.label} →</a>
+              : <span>準備中</span>) : null}</div>
           </article>)}</div>
-          <p className="christmas-missions__note">開催期間中に、2つの特別テストでそれぞれ満点を取ろう。振り返りは必須の自由記述を提出すると達成です。</p>
+          <p className="christmas-missions__note">開催期間中のテスト・パック購入・サンタ戦が対象です。</p>
           {p?.frameAwarded && <a className="button button--primary" href="#/collection">フレーム獲得済み · 装着する →</a>}
         </section>
 

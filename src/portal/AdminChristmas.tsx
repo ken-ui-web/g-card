@@ -52,7 +52,6 @@ export function AdminChristmas({ session, onDirtyChange }: { session: string; on
         {([
           ['knowledgeTestId', '知識テスト1（満点）'],
           ['secondKnowledgeTestId', '知識テスト2（満点）'],
-          ['reflectionTestId', '振り返りテスト（必須記述を提出）'],
         ] as const).map(([key, label]) => <label key={key}>{label}
           <select value={draft[key] ?? ''} onChange={(e) => set(key, e.target.value)}>
             <option value="">選んでください</option>
@@ -60,7 +59,7 @@ export function AdminChristmas({ session, onDirtyChange }: { session: string; on
           </select>
         </label>)}
       </div>
-      <p>通常のテスト機能で別々に作成・公開してください。知識テストには採点問題、振り返りテストには必須の「長文記述」を入れます。</p>
+      <p>採点問題があるテストを2つ作成して公開してください。限定パックの購入ミッションは、開催中に1回購入すると達成です。</p>
       {data.config.live?.published && !data.config.live.secondKnowledgeTestId && <p className="economy-message">知識テスト2を指定して再公開すると、公開設定に反映されます。</p>}
       <div className="christmas-form-grid"><label>サンタCPUの必要勝利数
         <input type="number" min={1} max={100} value={draft.cpuWins} onChange={(e) => set('cpuWins', Number(e.target.value))} />

@@ -163,11 +163,14 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
       working: 'パックを開封中…',
       workingImage: packArtUrl(packArtKey(pack)),
       workingKind: 'pack',
-      done: (result) => ({
-        title: 'パック開封！',
-        detail: `${result.acquired?.length ?? 0}枚のカードを手に入れました。${result.guaranteedSanta ? '3パック購入特典でサンタアッパー1枚確定！' : ''}`,
-        acquired: (result.acquired ?? []).map((item) => cardById(item.cardId)).filter((card): card is CardMaster => Boolean(card)),
-      }),
+      done: (result) => {
+        const missionDone = pack.eventId === 'christmas-2026' && !data.christmas?.progress?.packPurchased && result.christmas?.progress?.packPurchased;
+        return {
+          title: 'パック開封！',
+          detail: `${result.acquired?.length ?? 0}枚のカードを手に入れました。${missionDone ? ' 限定パック購入ミッション達成！' : ''}${result.guaranteedSanta ? ' 3パック購入特典でサンタアッパー1枚確定！' : ''}`,
+          acquired: (result.acquired ?? []).map((item) => cardById(item.cardId)).filter((card): card is CardMaster => Boolean(card)),
+        };
+      },
     });
   };
 
