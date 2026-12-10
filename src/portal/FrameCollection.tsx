@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Card } from '../components/Card';
 import { battleCardDefinition, getCard } from '../data/cards';
 import { CHRISTMAS_FRAME_ID } from '../data/frames';
-import { callApi, isGuest, savedSession, type BootstrapData, type EconomyState, type PlayerFrame } from './api';
+import { callApi, savedSession, type BootstrapData, type EconomyState, type PlayerFrame } from './api';
 import { patchBootstrapCache } from './bootstrapCache';
 import './christmas.css';
 
@@ -28,7 +28,7 @@ export function FrameReward() {
     const receive = (event: Event) => {
       const detail = (event as CustomEvent<{ session: string; frames: PlayerFrame[] }>).detail;
       const frame = detail.frames.find((item) => !item.noticeSeen && item.frameId === CHRISTMAS_FRAME_ID);
-      if (frame && savedSession() === detail.session && !isGuest(detail.session)) setPending({ session: detail.session, frame });
+      if (frame && savedSession() === detail.session ) setPending({ session: detail.session, frame });
     };
     window.addEventListener('g-card-frame-reward', receive);
     return () => window.removeEventListener('g-card-frame-reward', receive);

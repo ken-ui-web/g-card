@@ -5,7 +5,7 @@ const GC_FIREBASE = {
   databaseURL: 'https://g-card-a8611-default-rtdb.asia-southeast1.firebasedatabase.app',
 };
 
-function gcOnlineEvidence_(payload) {
+function gcOnlineRoomProof_(payload) {
   const battleId = gcRequestId_(payload.battleId);
   const token = String(payload.firebaseToken || '');
   if (!token || token.length > 4096) gcError_('LOGIN_REQUIRED', '対戦への接続を確認してください');
@@ -25,9 +25,35 @@ function gcOnlineEvidence_(payload) {
   const response = UrlFetchApp.fetch(GC_FIREBASE.databaseURL + '/rooms/' + encodeURIComponent(battleId) + '.json?auth=' + encodeURIComponent(token), { muteHttpExceptions: true });
   if (response.getResponseCode() !== 200) gcError_('RETRY', '対戦記録を確認できません。接続後にもう一度試してください');
   const room = JSON.parse(response.getContentText());
-  if (!room || !room.meta || room.meta.battleId !== battleId || room.meta.guestBattle || room.meta.teacherTest || room.meta.deckMode !== 'owned' ||
+  if (!room || !room.meta || room.meta.battleId !== battleId || room.meta.deckMode !== 'owned' ||
       [room.meta.hostUid, room.meta.guestUid].indexOf(uid) < 0) gcError_('BAD_REQUEST', '学校アカウントの対戦記録を確認できません');
   return { uid: uid, room: room };
+}
+function gcOnlineEvidence_(payload) {
+  const evidence = gcOnlineRoomProof_(payload), meta = evidence.room.meta;
+  if (meta.guestBattle || meta.teacherTest || meta.guestInvite) gcError_('BAD_REQUEST', '学校アカウントの対戦記録を確認できません');
+  return evidence;
+}
+function gcGuestInviteSignature_(roomId, expiresAt) {
+  const value = 'guest-invite-v1:' + roomId + ':' + expiresAt;
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(value, gcProperty_('SESSION_SECRET'))).replace(/=+$/, '');
+}
+function gcCreateGuestInvite_(session, payload) {
+  gcSession_(session, true);
+  const evidence = gcOnlineRoomProof_(payload), meta = evidence.room.meta;
+  if (meta.hostUid !== evidence.uid || meta.guestInvite !== true || meta.guestBattle || meta.teacherTest || meta.expiresAt <= Date.now()) {
+    gcError_('BAD_REQUEST', 'ゲスト招待用の部屋を開き直してください');
+  }
+  const expiry = String(meta.expiresAt);
+  return { proof: expiry + '.' + gcGuestInviteSignature_(meta.battleId, expiry) };
+}
+function gcVerifyGuestInvite_(payload) {
+  const roomId = gcRequestId_(payload.battleId), proof = String(payload.proof || '');
+  const parts = /^(\d{13})\.([A-Za-z0-9_-]{43})$/.exec(proof);
+  if (!parts || Number(parts[1]) <= Date.now() || !gcEqual_(parts[2], gcGuestInviteSignature_(roomId, parts[1]))) {
+    gcError_('INVALID_INVITE', '招待が無効か期限切れです。新しい招待リンクを受け取ってください');
+  }
+  return { verified: true };
 }
 
 function gcOnlineSide_(row, email, uid) {

@@ -6,6 +6,7 @@ import { getCard } from '../data/cards';
 import { CHRISTMAS_FRAME_ID } from '../data/frames';
 import { callApi, isGuest, savedSession, type ChristmasEvent } from './api';
 import { packArtUrl } from './packArt';
+import { setGuestChristmas } from './guest';
 import './christmas.css';
 import './ChristmasFestival.css';
 import './ChristmasBanner.css';
@@ -44,7 +45,7 @@ export function ChristmasPage() {
   useEffect(() => {
     let cancelled = false;
     callApi<{ event: ChristmasEvent | null }>(preview ? 'previewChristmas' : guest ? 'getPublicChristmas' : 'getChristmas', guest ? null : session)
-      .then((result) => { if (!cancelled) setEvent(result.event); }).catch((failure: Error) => { if (!cancelled) setError(failure.message); });
+      .then((result) => { if (!cancelled) setEvent(session && guest ? setGuestChristmas(result.event, session) : result.event); }).catch((failure: Error) => { if (!cancelled) setError(failure.message); });
     return () => { cancelled = true; };
   }, [session, guest, preview]);
   const active = christmasActive(event), p = event?.progress;
@@ -88,13 +89,13 @@ export function ChristmasPage() {
 
         <section className="panel christmas-missions" id="christmas-missions">
           <div className="christmas-section-heading"><div><p className="eyebrow">FOUR CHRISTMAS MISSIONS</p><h2>クリスマス特別ミッション</h2><p>4つクリアして、白銀のフレームを手に入れよう。</p></div><span className="christmas-completed-count">達成 <b>{completed}</b> / 4</span></div>
-          {guest && <p>ミッションとフレーム報酬は学校アカウントで参加できます。</p>}
+          {guest && <p>{session ? 'ゲストの進捗とフレームはこのブラウザーに保存します。' : 'ゲストまたは学校アカウントでログインすると参加できます。'}</p>}
           {!active && <p>{Date.now() < Date.parse(event.startAt) ? '開始までお待ちください。' : '開催期間が終了しました。獲得済みフレームは引き続き使えます。'}</p>}
           <div>{missions.map((mission,index) => <article className={mission.done?'is-complete':''} key={mission.title}>
             <span className="christmas-mission__number" aria-hidden="true">{mission.done ? '✓' : `0${index+1}`}</span>
             <div className="christmas-mission__heading"><h3>{mission.title}</h3><span>{mission.count} / {mission.total}</span></div>
             <progress value={mission.count} max={mission.total} aria-label={mission.title} />
-            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && !guest ? (mission.href ?
+            <div className="christmas-mission__action">{mission.done ? <b>達成済み</b> : active && session ? (mission.href ?
               <a className="button button--ghost" href={mission.href} onClick={mission.href === '#christmas-pack' ? (e) => jumpTo(e, 'christmas-pack') : undefined}>{mission.label} →</a>
               : <span>準備中</span>) : null}</div>
           </article>)}</div>

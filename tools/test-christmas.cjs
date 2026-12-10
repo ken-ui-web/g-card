@@ -19,7 +19,8 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   const knowledge=id(),secondKnowledge=id(),section=id(),question=id(),secondQuestion=id();
   const definition=(testId,title)=>({testId,title,description:'',sections:[{sectionId:section,title:'問題',description:''}],settings:{startAt:'',endAt:'',targetClasses:[],attemptLimit:0,resultRelease:'immediate',resultDetail:'score',pointMultiplier:0},published:true});
   const base={sectionId:section,options:{choices:['A','B']},required:true,shuffleOptions:false,feedbackCorrect:'',feedbackWrong:''};
-  call('gcAdminSaveTest_',token,{test:definition(knowledge,'冬の知識'),questions:[{...base,questionId:question,type:'single',text:'選ぶ',answer:'A',points:1}]});
+  const openGuest = definition(knowledge,'冬の知識'); openGuest.settings.guestAllowed = true;
+  call('gcAdminSaveTest_',token,{test:openGuest,questions:[{...base,questionId:question,type:'single',text:'選ぶ',answer:'A',points:1}]});
   call('gcAdminSaveTest_',token,{test:definition(secondKnowledge,'冬の知識2'),questions:[{...base,questionId:secondQuestion,type:'single',text:'選ぶ',answer:'B',points:1}]});
   let draft={...config.draft,startAt:new Date(Date.now()-3600000).toISOString(),endAt:new Date(Date.now()+3600000).toISOString(),knowledgeTestId:knowledge,secondKnowledgeTestId:secondKnowledge,reflectionTestId:"old-reflection",cpuWins:1,packPrice:1,rarityRates:{N:0,R:0,SR:0,SSR:100},cardPool:['G023']};
   assert.equal(call('gcChristmasActive_', {...draft,published:true},Date.parse(draft.startAt)-1),false);
@@ -32,6 +33,16 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   assert.throws(()=>call('gcAdminSaveChristmas_',token,{action:'publish',draft:{...draft,secondKnowledgeTestId:''},revision:config.revision}),/異なる2つ/);
   assert.throws(()=>call('gcAdminSaveChristmas_',token,{action:'publish',draft:{...draft,secondKnowledgeTestId:knowledge},revision:config.revision}),/異なる2つ/);
   config=call('gcAdminSaveChristmas_',token,{action:'publish',draft,revision:config.revision}).config;
+  assert.deepEqual(Array.from(call('gcListGuestTests_'), row=>row.testId),[knowledge]);
+  assert.throws(()=>call('gcGuestTest_',{testId:secondKnowledge},false),/ゲスト/);
+  const guestPaper=call('gcGuestTest_',{testId:knowledge},false), responsesBefore=sheets.get('TestResponses').rows.length;
+  assert.equal(guestPaper.questions[0].answer,undefined);
+  assert.throws(()=>call('gcGuestTest_',{testId:knowledge,revision:'old',answers:{[question]:'A'}},true),/更新/);
+  const guestGrade=call('gcGuestTest_',{testId:knowledge,revision:guestPaper.revision,answers:{[question]:'A'}},true);
+  assert.equal(guestGrade.perfect,true);
+  assert.equal(guestGrade.eventId,'christmas-2026');
+  assert.equal(guestGrade.details,undefined);
+  assert.equal(sheets.get('TestResponses').rows.length,responsesBefore,'ゲストの受験は学校のシートに書き込まない');
   assert.throws(()=>call('gcAdminSaveChristmas_',token,{action:'pause',revision:'stale'}),/更新/);
   assert.equal(call('gcChristmasView_',student,false).active,true);
   call('gcSubmitTest_',studentToken,{testId:knowledge,answers:{[question]:'B'}},id());

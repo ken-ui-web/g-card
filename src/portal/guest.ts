@@ -1,7 +1,8 @@
 import { availableCards, isEventCard } from '../data/cards';
 import { fusionPreview } from '../data/fusion';
 import { TRAINING_POLICY_BONUS, TRAINING_POLICY_VERSION, trainingCap, trainingCostBetween } from '../data/trainingCaps';
-import type { BootstrapData, EconomyState, MissionState, OwnedCard, PublicShopConfig, TrainingPolicyNotice } from './api';
+import type { BootstrapData, ChristmasEvent, EconomyState, MissionState, OwnedCard, PlayerFrame, PublicShopConfig, TrainingPolicyNotice } from './api';
+import { CHRISTMAS_FRAME_ID } from '../data/frames';
 import { towerRegistered } from '../game/tower';
 import { guestTowerKey, loadLocalTower } from './towerStorage';
 
@@ -17,24 +18,77 @@ const missionTemplates: MissionState[] = [
 ];
 const sellPrices = { N: 10, R: 30, SR: 100, SSR: 300 };
 let activeShopConfig: PublicShopConfig | null = null;
+let guestEvent: ChristmasEvent | null = null;
 export function clearGuestShopConfig() { activeShopConfig = null; }
 export function installGuestShopConfig(config: PublicShopConfig) {
   if (!config || !Array.isArray(config.cards) || !Array.isArray(config.packs) ||
       availableCards.filter((card) => !isEventCard(card.cardId)).some((card) => !config.cards.some((item) => item.cardId === card.cardId)) ||
       !Number.isInteger(config.packDailyLimit) || !config.sellPrices) throw new Error('ショップ設定を確認できません。もう一度読み込んでください。');
   activeShopConfig = config;
+  guestEvent = config.christmas ?? null;
 }
 export function applyGuestShopConfig(data: BootstrapData, config: PublicShopConfig): BootstrapData {
   const byId = new Map(config.cards.map((card) => [card.cardId, card]));
   return {
     ...data,
-    christmas: config.christmas,
+    christmas: data.christmas ?? config.christmas,
     cardMaster: data.cardMaster.filter((card) => byId.has(card.cardId) || data.ownedCards.some((owned) => owned.cardId === card.cardId)).map((card) => ({ ...card, ...byId.get(card.cardId) })),
     packs: config.packs,
     economy: { ...data.economy, packDailyLimit: config.packDailyLimit, sellPrices: config.sellPrices },
   };
 }
-type GuestState = { christmasPurchases?: number; nickname: string; gPoint: number; runCount: number; pityCounter: number; ownedCards: OwnedCard[]; lastDeck: string[]; lastLoginDate: string; loginStreak: number; loginWeekDays: string[]; weeklyBonusWeek: string; dailyDate: string; daily: EconomyState['daily']; firstWinGiven: boolean; missions: MissionState[]; missionWeek: string; processed: Record<string, EconomyState>; reportedBattles: Record<string, EconomyState>; battleHistory: { battleId: string; result: string; cpuLevel: number; deckMode: string; awarded: number; at: string }[]; trainingPolicy?: TrainingPolicyNotice & { acknowledged: boolean } };
+type GuestTest = { attempts: number; day: string; attemptsToday: number; perfect: boolean; perfectEventId?: string; latestId: string; latestAward: number };
+type GuestState = { christmasPurchases?: number; frames?: PlayerFrame[]; tests?: Record<string, GuestTest>; nickname: string; gPoint: number; runCount: number; pityCounter: number; ownedCards: OwnedCard[]; lastDeck: string[]; lastLoginDate: string; loginStreak: number; loginWeekDays: string[]; weeklyBonusWeek: string; dailyDate: string; daily: EconomyState['daily']; firstWinGiven: boolean; missions: MissionState[]; missionWeek: string; processed: Record<string, EconomyState>; reportedBattles: Record<string, EconomyState>; battleHistory: { battleId: string; result: string; cpuLevel: number; deckMode: string; awarded: number; at: string }[]; trainingPolicy?: TrainingPolicyNotice & { acknowledged: boolean } };
+
+function guestChristmas(state: GuestState): ChristmasEvent | null {
+  const event = guestEvent;
+  if (!event?.published || event.eventId !== CHRISTMAS_FRAME_ID) return null;
+  const start = Date.parse(event.startAt), end = Date.parse(event.endAt);
+  const now = Date.now();
+  const active = start <= now && now <= end;
+  const passed = (id: string) => Boolean(id && state.tests?.[id]?.perfectEventId === event.eventId);
+  const knowledgeDone = passed(event.knowledgeTestId), secondKnowledgeDone = passed(event.secondKnowledgeTestId);
+  const packPurchased = (state.christmasPurchases ?? 0) > 0;
+  const cpuWins = Math.min(event.cpuWins, state.battleHistory.filter(match =>
+    match.cpuLevel === 4 && match.result === 'win' && Date.parse(match.at) >= start && Date.parse(match.at) <= end).length);
+  let frame = state.frames?.find(item => item.frameId === CHRISTMAS_FRAME_ID);
+  if (!frame && knowledgeDone && secondKnowledgeDone && packPurchased && cpuWins >= event.cpuWins) {
+    frame = { frameId: CHRISTMAS_FRAME_ID, acquiredAt: new Date().toISOString(), equippedOwnedId: '', noticeSeen: false };
+    (state.frames ??= []).push(frame);
+  }
+  return { ...event, active, purchases: state.christmasPurchases ?? 0, progress: { knowledgeDone, secondKnowledgeDone, packPurchased, cpuWins, frameAwarded: Boolean(frame) } };
+}
+
+export function setGuestChristmas(event: ChristmasEvent | null, session: string): ChristmasEvent | null {
+  guestEvent = event;
+  const state = read();
+  const before = state.frames?.length ?? 0;
+  const view = guestChristmas(state);
+  if ((state.frames?.length ?? 0) > before) write(state);
+  if (state.frames?.some(frame => !frame.noticeSeen)) window.dispatchEvent(new CustomEvent('g-card-frame-reward', { detail: { frames: state.frames, session } }));
+  return view;
+}
+
+export function guestTestStatus(testId: string) {
+  const entry = read().tests?.[testId];
+  return { attempts: entry?.attempts ?? 0, attemptsToday: entry?.day === today() ? entry.attemptsToday : 0, perfect: entry?.perfect ?? false };
+}
+
+export function recordGuestTest(testId: string, perfect: boolean, eventId: string, requestId: string) {
+  const state = read(), day = today();
+  const tests = state.tests ??= {};
+  const previous = tests[testId];
+  if (previous?.latestId === requestId) return { gPoint: state.gPoint, gAwarded: previous.latestAward };
+  const attemptsToday = previous?.day === day ? previous.attemptsToday : 0;
+  if (attemptsToday >= 2) throw new Error('このテストは今日は2回受験済みです。');
+  const awarded = 10 + (perfect && !previous?.perfect ? 50 : 0);
+  state.gPoint += awarded;
+  tests[testId] = { attempts: (previous?.attempts ?? 0) + 1, day, attemptsToday: attemptsToday + 1, perfect: Boolean(previous?.perfect || perfect),
+    perfectEventId: perfect && eventId ? eventId : previous?.perfectEventId, latestId: requestId, latestAward: awarded };
+  guestChristmas(state);
+  write(state);
+  return { gPoint: state.gPoint, gAwarded: awarded };
+}
 
 function fresh(): GuestState {
   const ownedCards = starter.map((cardId) => ({ ownedId: crypto.randomUUID(), cardId, trainLevel: 0, trainingSpent: 0, source: 'initial' }));
@@ -104,7 +158,8 @@ function awardMission(state: GuestState, condition: string, count: number) {
   return completed;
 }
 function snapshot(state: GuestState, extra: Partial<EconomyState> = {}): EconomyState {
-  return { christmasPurchases: state.christmasPurchases ?? 0, gPoint: state.gPoint, runCount: state.runCount, pityCounter: state.pityCounter, maxLife: 100 + state.runCount * 5, ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily, ...extra };
+  const christmas = guestChristmas(state);
+  return { christmasPurchases: state.christmasPurchases ?? 0, christmas, frames: state.frames ?? [], gPoint: state.gPoint, runCount: state.runCount, pityCounter: state.pityCounter, maxLife: 100 + state.runCount * 5, ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily, ...extra };
 }
 function card(id: string) { const result = availableCards.find((item) => item.cardId === id); if (!result) throw new Error('カードが見つかりません'); return result; }
 function amount(value: unknown) { const result = Number(value); if (!Number.isInteger(result) || result < 1 || result > 100) throw new Error('回数を確認してください'); return result; }
@@ -126,14 +181,17 @@ function bootstrap(state: GuestState): BootstrapData {
     bonus = { awarded: true, amount: award, weeklyAwarded, weekDays: state.loginWeekDays, weekStart, weeklyCompleted: state.weeklyBonusWeek === weekStart, completedMissions: [] };
     write(state);
   }
+  const frameCount = state.frames?.length ?? 0;
+  const christmas = guestChristmas(state);
+  if ((state.frames?.length ?? 0) > frameCount) write(state);
   const data: BootstrapData = {
-    christmasPurchases: state.christmasPurchases ?? 0,
+    christmasPurchases: state.christmasPurchases ?? 0, frames: state.frames ?? [], christmas,
     profile: { nickname: state.nickname, role: 'student', gPoint: state.gPoint, maxLife: 100 + state.runCount * 5, runCount: state.runCount, pityCounter: state.pityCounter },
     needsNickname: !state.nickname, loginBonus: { ...bonus, dailyAmount: 10, weeklyBonus: 100 }, trainingPolicyNotice: state.trainingPolicy && !state.trainingPolicy.acknowledged ? state.trainingPolicy : null, ownedCards: state.ownedCards,
     cardMaster: availableCards.map((item, index) => ({ cardId: item.cardId, name: item.name, type: item.type, rarity: item.rarity, image: item.frontImage, text: item.text, effects: item.effects, trainingMultiplier: item.trainingMultiplier, trainingBonus: item.trainingBonus, shopPrice: null, inPack: false, active: false, sortOrder: order.indexOf(item.type) * 100 + index })),
     lastDeck: state.lastDeck, packs: [], battleConfig: [], missions: state.missions, daily: state.daily,
     economy: { enabled: true, muscleCostBase: 20, muscleCostStep: 2, runCostBase: 60, runCostStep: 6, lifePerRun: 5, cpuRewardDailyCap: 3, packDailyLimit: 10, sellPrices },
-    learning: { enabled: false }, unreadTests: 0, pendingReflections: 0, online: { enabled: true, rankingEnabled: false, rewardDailyCap: 0 },
+    learning: { enabled: true }, unreadTests: 0, pendingReflections: 0, online: { enabled: true, rankingEnabled: false, rewardDailyCap: 0 },
   };
   return activeShopConfig ? applyGuestShopConfig(data, activeShopConfig) : data;
 }
@@ -162,6 +220,21 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     state.nickname = name; write(state); return { nickname: name };
   }
   if (!state.nickname) throw new Error('先にニックネームを決めてください');
+  if (action === 'ackFrame' || action === 'equipFrame') {
+    const frame = state.frames?.find(item => item.frameId === payload.frameId && item.frameId === CHRISTMAS_FRAME_ID);
+    if (!frame) throw new Error('まだこのフレームを獲得していません');
+    if (action === 'ackFrame') {
+      frame.noticeSeen = true; write(state); return { frames: state.frames };
+    }
+    const ownedId = String(payload.ownedId || '');
+    if (ownedId && !state.ownedCards.some(item => item.ownedId === ownedId)) throw new Error('所持しているカードを選んでください');
+    frame.equippedOwnedId = ownedId;
+    for (const item of state.ownedCards) {
+      if (item.ownedId === ownedId) item.frameId = frame.frameId;
+      else if (item.frameId === frame.frameId) delete item.frameId;
+    }
+    write(state); return snapshot(state);
+  }
   if (state.processed[requestId]) return state.processed[requestId];
   let extra: Partial<EconomyState> = {};
   if (action === 'buyCard') {
@@ -263,14 +336,18 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     if (state.reportedBattles[battleId]) return state.reportedBattles[battleId];
     const level = Number(payload.cpuLevel);
     const result = String(payload.result);
-    if (![1, 2, 3].includes(level) || !['win', 'draw', 'loss'].includes(result)) throw new Error('対戦結果を確認してください');
-    let awarded = result === 'win' && state.daily.cpuRewards < 3 ? [0, 5, 10, 20][level] : 0;
+    if (![1, 2, 3, 4].includes(level) || !['win', 'draw', 'loss'].includes(result)) throw new Error('対戦結果を確認してください');
+    if (level === 4 && (!guestChristmas(state)?.active || payload.eventId !== guestEvent?.eventId)) throw new Error('サンタ戦の開催期間を確認してください');
+    let awarded = level < 4 && result === 'win' && state.daily.cpuRewards < 3 ? [0, 5, 10, 20][level] : 0;
     if (awarded) state.daily.cpuRewards++;
-    if (result === 'win' && !state.firstWinGiven) { awarded += 20; state.firstWinGiven = true; }
+    if (level < 4 && result === 'win' && !state.firstWinGiven) { awarded += 20; state.firstWinGiven = true; }
     state.gPoint += awarded;
     state.battleHistory.push({ battleId, result, cpuLevel: level, deckMode: String(payload.deckMode ?? 'sample'), awarded, at: new Date().toISOString() });
-    extra = { awarded, completedMissions: result === 'win' ? awardMission(state, 'win_battle', 1) : [] };
+    extra = { awarded, completedMissions: level < 4 && result === 'win' ? awardMission(state, 'win_battle', 1) : [] };
   } else throw new Error('ゲストではこの機能を利用できません');
+  for (const frame of state.frames ?? []) {
+    if (frame.equippedOwnedId && !state.ownedCards.some(item => item.ownedId === frame.equippedOwnedId)) frame.equippedOwnedId = '';
+  }
   const result = snapshot(state, extra);
   state.processed[requestId] = JSON.parse(JSON.stringify(result)) as EconomyState;
   if (action === 'reportBattle') state.reportedBattles[String(payload.battleId)] = JSON.parse(JSON.stringify(result)) as EconomyState;

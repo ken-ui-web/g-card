@@ -19,7 +19,7 @@ export const schoolBlockedActions = new Set([
   'buyCard', 'sellCard', 'openPack', 'fuseCard', 'train', 'saveDeck', 'reportBattle',
   'getCpuRecent', 'getBattleMenu', 'onlineJoin', 'onlineDeck', 'getRanking',
   'getBattleConfig', 'getPublicBattleConfig', 'getPublicShopConfig',
-  'getChristmas', 'previewChristmas', 'getPublicChristmas', 'equipFrame',
+  'getChristmas', 'previewChristmas', 'getPublicChristmas', 'verifyGuestInvite', 'equipFrame',
   'getTower', 'changeTower',
 ]);
 let status: SchoolAccess | null = null;

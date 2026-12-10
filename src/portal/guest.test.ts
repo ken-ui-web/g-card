@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyGuestShopConfig, clearGuestShopConfig, guestAction, installGuestShopConfig } from './guest';
+import { applyGuestShopConfig, clearGuestShopConfig, guestAction, guestTestStatus, installGuestShopConfig, recordGuestTest } from './guest';
 import { callApi, guestSession, type BootstrapData, type EconomyState, type PublicShopConfig } from './api';
 import { availableCards } from '../data/cards';
 
@@ -17,6 +17,40 @@ const restrictedShopConfig: PublicShopConfig = {
 };
 
 const storage = new Map<string, string>();
+
+it('ゲストの満点・限定パック・サンタ戦からフレームを一度だけ獲得し、装着先を保存する', () => {
+  const eventId = 'christmas-2026';
+  const christmas = { eventId, title: 'イベント', startAt: new Date(Date.now()-60_000).toISOString(),
+    endAt: new Date(Date.now()+60_000).toISOString(), published: true, active: true, preview: false,
+    knowledgeTestId: 'one', secondKnowledgeTestId: 'two', cpuWins: 1, cpuLife: 120, cpuTraining: 0, cpuCards: [],
+    packPrice: 1, packSize: 1, rarityRates: { SSR:100 }, cardPool: ['G023'],
+    progress: { knowledgeDone:false, secondKnowledgeDone:false, packPurchased:false, cpuWins:0, frameAwarded:false } };
+  installGuestShopConfig({ ...defaultShopConfig, christmas, packs: [{ packId:eventId, eventId, name:'限定パック', price:1,
+    cardsPerPack:1, rarityRates:{ SSR:100 }, cardPool:['G023'], pityCount:0 }] });
+  guestAction('setNickname', { nickname: 'ゲスト' }, 'nickname');
+  const initial = guestAction('bootstrap', {}, 'bootstrap') as BootstrapData;
+  expect(recordGuestTest('one', true, eventId, 'attempt-1').gAwarded).toBe(60);
+  expect(recordGuestTest('one', true, eventId, 'attempt-1').gPoint).toBe(initial.profile.gPoint + 60);
+  expect(recordGuestTest('one', false, '', 'attempt-2').gAwarded).toBe(10);
+  expect(() => recordGuestTest('one', true, eventId, 'attempt-3')).toThrow('2回');
+  expect(guestTestStatus('one')).toEqual({ attempts:2, attemptsToday:2, perfect:true });
+  expect((guestAction('openPack', { packId:eventId }, 'pack') as EconomyState).frames).toEqual([]);
+  const battleId = crypto.randomUUID();
+  const battle = () => guestAction('reportBattle', { battleId, eventId, cpuLevel:4, result:'win' }, crypto.randomUUID()) as EconomyState;
+  expect(battle().christmas?.progress).toMatchObject({ cpuWins:1, frameAwarded:false });
+  recordGuestTest('two', true, '', 'outside-event');
+  expect((guestAction('bootstrap', {}, 'check') as BootstrapData).frames).toEqual([]);
+  recordGuestTest('two', true, eventId, 'in-event');
+  const cleared = guestAction('bootstrap', {}, 'cleared') as BootstrapData;
+  expect(cleared.christmas?.progress.frameAwarded).toBe(true);
+  expect(cleared.frames).toHaveLength(1);
+  const ownedId = cleared.ownedCards[0].ownedId;
+  guestAction('equipFrame', { frameId:eventId, ownedId }, 'equip');
+  guestAction('ackFrame', { frameId:eventId }, 'ack');
+  const loaded = guestAction('bootstrap', {}, 'reload') as BootstrapData;
+  expect(loaded.ownedCards[0].frameId).toBe(eventId);
+  expect(loaded.frames).toMatchObject([{ frameId:eventId, equippedOwnedId:ownedId, noticeSeen:true }]);
+});
 
 it('ゲストも3パック目だけ確定し、合成の無料強化を売却返金に含めない', () => {
   guestAction('setNickname',{nickname:'確認'},'nickname');

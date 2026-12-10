@@ -134,6 +134,8 @@ export async function callApi<T>(action: string, session: string | null, payload
   if (isGuest(session)) {
     const data = await guestAction(action, payload as Record<string, unknown>, requestId) as T;
     if (action === 'bootstrap') updateSchoolRole(session!, 'student');
+    const frames = (data as { frames?: PlayerFrame[] } | null)?.frames;
+    if (frames?.some(frame => !frame.noticeSeen)) window.dispatchEvent(new CustomEvent('g-card-frame-reward', { detail: { frames, session } }));
     return data;
   }
   if (!gasUrl) throw new Error('サーバーの接続先が未設定です');

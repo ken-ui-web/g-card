@@ -282,6 +282,8 @@ function gcDispatch_(request) {
     case 'getCpuRecent': return gcGetCpuRecent_(request.session);
     case 'getBattleMenu': return gcBattleMenu_(request.session);
     case 'onlineJoin': return gcOnlineJoin_(request.session, request.payload || {});
+    case 'createGuestInvite': return gcCreateGuestInvite_(request.session, request.payload || {});
+    case 'verifyGuestInvite': return gcVerifyGuestInvite_(request.payload || {});
     case 'adminGetChristmas': return gcAdminChristmas_(request.session);
     case 'adminSaveChristmas': return gcAdminSaveChristmas_(request.session, request.payload || {});
     case 'getChristmas': return gcGetChristmas_(request.session, false);
@@ -310,6 +312,9 @@ function gcDispatch_(request) {
     case 'getPublicShopConfig': return gcPublicShopConfig_();
     case 'listTests': return gcListTests_(request.session);
     case 'getTest': return gcGetTest_(request.session, request.payload || {});
+    case 'listGuestTests': return gcListGuestTests_();
+    case 'getGuestTest': return gcGuestTest_(request.payload || {}, false);
+    case 'gradeGuestTest': return gcGuestTest_(request.payload || {}, true);
     case 'submitTest': return gcSubmitTest_(request.session, request.payload || {}, request.requestId);
     case 'getTestResult': return gcGetTestResult_(request.session, request.payload || {});
     case 'listReflections': return gcListReflections_(request.session);
@@ -335,7 +340,7 @@ function gcDispatch_(request) {
 
 // Global school-time authorization lives in Script Properties. Public checks do
 // not read Sheets, acquire a lock or reveal roster data.
-const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','equipFrame','getTower','changeTower'];
+const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','verifyGuestInvite','equipFrame','getTower','changeTower'];
 function gcSchoolWindow_(time) {
   const japan = new Date(time + 9 * 3600000), day = japan.getUTCDay();
   const minute = japan.getUTCHours() * 60 + japan.getUTCMinutes();

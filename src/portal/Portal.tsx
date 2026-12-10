@@ -5,7 +5,7 @@ import { LoadingState } from '../components/LoadingState';
 import { showRewardCelebration } from '../components/RewardCelebration';
 import { callApi, googleClientId, guestSession, isGuest, portalConfigured, saveSession, savedSession, type BootstrapData, type EconomyState, type PublicShopConfig, type TrainingPolicyNotice } from './api';
 import { clearBootstrapCache, isBootstrapFresh, isBootstrapFromToday, mergeEconomy, patchBootstrapCache, readBootstrapCache, requestBootstrap, writeBootstrapCache } from './bootstrapCache';
-import { applyGuestShopConfig, clearGuestShopConfig, createGuest } from './guest';
+import { applyGuestShopConfig, clearGuestShopConfig, createGuest, setGuestChristmas } from './guest';
 import { loadGuestShopConfig } from './publicShopConfig';
 import { PortalIcon, type PortalIconName } from './Icons';
 import { EconomyPages } from './EconomyPages';
@@ -13,6 +13,7 @@ import { AdminWorkspace } from './AdminWorkspace';
 import { TowerBadge } from './TowerBadge';
 import { publicTower } from './towerApi';
 import { guestTowerBadge } from './towerStorage';
+import { pendingGuestInviteKey, readGuestInvite } from '../online/guestInvite';
 import { LearningPages } from './LearningPages';
 import { ChristmasBanner, christmasActive } from './ChristmasPage';
 import { HomeRewards } from './HomeRewards';
@@ -134,6 +135,28 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
+  }, [hasHomeAccount, session]);
+
+  useEffect(() => {
+    if (!hasHomeAccount || !session || !isGuest(session)) return;
+    let active = true;
+    void callApi<{ event: BootstrapData['christmas'] }>('getPublicChristmas', null).then(({ event }) => {
+      if (!active) return;
+      const christmas = setGuestChristmas(event ?? null, session);
+      setBootstrap(current => current && { ...current, christmas });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [hasHomeAccount, session]);
+
+  useEffect(() => {
+    if (!hasHomeAccount || !isGuest(session)) return;
+    try {
+      const next = sessionStorage.getItem(pendingGuestInviteKey);
+      if (next && readGuestInvite(next)) {
+        sessionStorage.removeItem(pendingGuestInviteKey);
+        location.hash = next;
+      }
+    } catch { /* The original invitation can be reopened after login. */ }
   }, [hasHomeAccount, session]);
 
   const refreshGuestShop = async () => {
@@ -278,10 +301,10 @@ export function Portal({ page }: { page: 'home' | 'admin' | 'shop' | 'training' 
         : needsNickname && isGuest(session) ? <section className="portal-panel panel"><p className="eyebrow">FIRST STEP</p><h1>ニックネームを決めよう</h1><p>ゲスト対戦で表示する名前です。8文字以内で入力してください。</p><form onSubmit={submitNickname} className="portal-form"><label>ニックネーム<input value={nickname} maxLength={8} disabled={busy} onChange={(event) => setNickname(event.target.value)} required /></label><button className="button button--primary" disabled={busy || !nickname.trim()}>{busy && <span className="loading-state__spinner loading-state__spinner--small" aria-hidden="true" />}{busy ? '保存中…' : '決定する'}</button></form>{busy && <LoadingState text="ゲストのカードを準備中" />}</section>
           : !bootstrap ? null
             : page === 'admin' ? bootstrap.profile.role === 'admin' && session ? <AdminWorkspace session={session} /> : <section className="portal-panel panel"><h1>管理者のみ利用できます</h1><a className="button button--ghost" href="#/home">ホームへ戻る</a></section>
-              : (page === 'tests' || page === 'reflections') && session ? isGuest(session) ? <section className="portal-panel panel"><h1>学校アカウント専用です</h1><p>テストと振り返りは学校アカウントでログインすると使えます。</p><a className="button button--ghost" href="#/home">ホームへ戻る</a></section> : learningReady ? <LearningPages page={page} session={session} onPoints={applyLearning} /> : <section className="portal-panel panel"><h1>先生の公開待ち</h1><p>テストと振り返り連携は、先生の準備が終わると使えるようになります。</p><a className="button button--ghost" href="#/home">ホームへ戻る</a></section>
+              : (page === 'tests' || page === 'reflections') && session ? isGuest(session) && page === 'reflections' ? <section className="portal-panel panel"><h1>学校アカウント専用です</h1><p>振り返り報酬は学校アカウントで使えます。</p><a className="button button--ghost" href="#/home">ホームへ戻る</a></section> : learningReady ? <LearningPages page={page} session={session} onPoints={applyLearning} /> : <section className="portal-panel panel"><h1>先生の公開待ち</h1><p>テストと振り返り連携は、先生の準備が終わると使えるようになります。</p><a className="button button--ghost" href="#/home">ホームへ戻る</a></section>
               : page !== 'home' && session ? economyReady ? guestShopNeeded && !guestShopConfig ? <section className="portal-panel panel">{guestShopError ? <><h1>ショップ設定を読み込めません</h1><p className="portal-error" role="alert">{guestShopError}</p><button type="button" className="button button--primary" onClick={() => { setGuestShopError(''); void refreshGuestShop().catch((failure: Error) => setGuestShopError(failure.message)); }}>再読み込み</button></> : <LoadingState text="ショップ設定を読み込み中" />}</section> : <EconomyPages page={page as 'shop' | 'training' | 'collection'} session={session} data={economyData!} onState={applyEconomy} onRefreshShop={isGuest(session) ? refreshGuestShop : undefined} /> : <section className="portal-panel panel"><h1>サーバーの更新待ち</h1><p>先生によるGカードの更新が終わると使えるようになります。</p><a className="button button--ghost" href="#/home">ホームへ戻る</a></section>
               : <><section className="portal-overview panel"><div><p className="eyebrow">MY HOME</p><h1>{bootstrap.profile.nickname}さん</h1></div><div className="portal-stats"><strong><PortalIcon name="coin" />{bootstrap.profile.gPoint.toLocaleString()} G</strong><strong><PortalIcon name="life" />最大ライフ {bootstrap.profile.maxLife}</strong></div></section>
-                <section className="portal-menu">{menuItems.filter((item) => !isGuest(session) || !['tests', 'reflections', 'ranking'].includes(item.key)).map((item) => { const href = item.key === 'tests' && learningReady ? '#/tests' : item.key === 'reflections' && learningReady ? '#/reflections' : item.key === 'battle' ? '#/battle' : item.key === 'online' && bootstrap.online?.enabled ? '#/online' : item.key === 'ranking' && bootstrap.online?.rankingEnabled ? '#/ranking' : economyReady && item.key === 'deck' ? '#/collection' : economyReady && item.key === 'shop' ? '#/shop' : economyReady && item.key === 'training' ? '#/training' : null; return href ? <a key={item.key} href={href} className="portal-menu-item panel"><PortalIcon name={item.icon as PortalIconName} /><strong>{item.title}</strong>{item.key === 'tests' && bootstrap.unreadTests > 0 && <small>{bootstrap.unreadTests}件の未受験</small>}</a> : <div key={item.key} className="portal-menu-item portal-menu-item--pending panel"><PortalIcon name={item.icon as PortalIconName} /><strong>{item.title}</strong><small>準備中</small></div>; })}</section>
+                <section className="portal-menu">{menuItems.filter((item) => !isGuest(session) || !['reflections', 'ranking'].includes(item.key)).map((item) => { const href = item.key === 'tests' && learningReady ? '#/tests' : item.key === 'reflections' && learningReady ? '#/reflections' : item.key === 'battle' ? '#/battle' : item.key === 'online' && (bootstrap.online?.enabled || bootstrap.profile.role === 'admin') ? '#/online' : item.key === 'ranking' && bootstrap.online?.rankingEnabled ? '#/ranking' : economyReady && item.key === 'deck' ? '#/collection' : economyReady && item.key === 'shop' ? '#/shop' : economyReady && item.key === 'training' ? '#/training' : null; return href ? <a key={item.key} href={href} className="portal-menu-item panel"><PortalIcon name={item.icon as PortalIconName} /><strong>{item.title}</strong>{item.key === 'tests' && bootstrap.unreadTests > 0 && <small>{bootstrap.unreadTests}件の未受験</small>}</a> : <div key={item.key} className="portal-menu-item portal-menu-item--pending panel"><PortalIcon name={item.icon as PortalIconName} /><strong>{item.title}</strong><small>準備中</small></div>; })}</section>
                 {(towerOpen || towerBadge) && <section className="panel portal-tower"><div>{towerOpen && <a className="button button--primary" href="#/tower"><PortalIcon name="tower" />タワーモード</a>}</div>{towerBadge && <TowerBadge />}</section>}
                 <ChristmasBanner event={bootstrap.christmas} /><HomeRewards bonus={bootstrap.loginBonus} missions={bootstrap.missions ?? []} current={dailyCurrent} guest={isGuest(session)} /></>}
     {error && <p className="portal-error" role="alert">{error}</p>}

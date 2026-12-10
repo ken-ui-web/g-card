@@ -52,18 +52,18 @@ async function cleanupHostedRooms(db: Database, uid: string): Promise<void> {
       const room = (await get(ref(db, roomPath(roomId)))).val() as OnlineRoom | null;
       if (!room) continue;
       if (room.meta.hostUid !== uid || room.meta.expiresAt > Date.now()) { remaining.push(roomId); continue; }
-      if (room.meta.code) await remove(ref(db, `codes/${room.meta.code}`)).catch(() => {});
+      if (room.meta.code && !room.meta.guestInvite) await remove(ref(db, `codes/${room.meta.code}`)).catch(() => {});
       await remove(ref(db, roomPath(roomId)));
     } catch { remaining.push(roomId); }
   }
   try { localStorage.setItem(hostedKey, JSON.stringify(remaining)); } catch { /* 保存できない端末 */ }
 }
 
-async function createRoom(db: Database, uid: string, nickname: string, maxLife: number, deckMode: DeckMode, code: string, teacherTest: boolean, guestBattle: boolean, expiresAt: number): Promise<string> {
+async function createRoom(db: Database, uid: string, nickname: string, maxLife: number, deckMode: DeckMode, code: string, teacherTest: boolean, guestBattle: boolean, expiresAt: number, guestInvite = false): Promise<string> {
   const battleId = crypto.randomUUID();
   const createdAt = Date.now();
   const room: OnlineRoom = {
-    meta: { battleId, deckMode, hostUid: uid, ...(teacherTest ? { teacherTest: true } : {}), ...(guestBattle ? { guestBattle: true } : {}), protocolVersion: 2, seed: crypto.getRandomValues(new Uint32Array(1))[0], code, createdAt, expiresAt },
+    meta: { battleId, deckMode, hostUid: uid, ...(teacherTest ? { teacherTest: true } : {}), ...(guestBattle ? { guestBattle: true } : {}), ...(guestInvite ? { guestInvite: true } : {}), protocolVersion: 2, seed: crypto.getRandomValues(new Uint32Array(1))[0], code, createdAt, expiresAt },
     players: { [uid]: { nickname, maxLife, connected: true, lastSeen: createdAt } },
   };
   await set(ref(db, roomPath(battleId)), room);
@@ -72,10 +72,17 @@ async function createRoom(db: Database, uid: string, nickname: string, maxLife: 
   return battleId;
 }
 
-export async function createCodeRoom(db: Database, uid: string, nickname: string, maxLife: number, deckMode: DeckMode, teacherTest = false, guestBattle = false): Promise<{ roomId: string; code: string }> {
-  const clockOffset = await new Promise<number>((resolve, reject) => {
+function getClockOffset(db: Database) {
+  return new Promise<number>((resolve, reject) => {
     onValue(ref(db, '.info/serverTimeOffset'), (snapshot) => resolve(Number(snapshot.val()) || 0), reject, { onlyOnce: true });
   });
+}
+export async function createGuestInviteRoom(db: Database, uid: string, nickname: string, maxLife: number) {
+  const expiresAt = Date.now() + await getClockOffset(db) + 25 * 60_000;
+  return createRoom(db, uid, nickname, maxLife, 'owned', 'invite', false, false, expiresAt, true);
+}
+export async function createCodeRoom(db: Database, uid: string, nickname: string, maxLife: number, deckMode: DeckMode, teacherTest = false, guestBattle = false): Promise<{ roomId: string; code: string }> {
+  const clockOffset = await getClockOffset(db);
   for (let attempt = 0; attempt < 12; attempt++) {
     const code = String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000);
     const reservation = ref(db, `codes/${code}`);
@@ -99,6 +106,10 @@ export async function joinCodeRoom(db: Database, uid: string, code: string, deck
   const roomId = mapping.roomId;
   if (mapping.deckMode !== deckMode) throw new Error('カードセットの部門が異なります。');
   requireMatchingOnlineMode(mapping.guestBattle, guestBattle);
+  return claimGuestSeat(db, uid, roomId);
+}
+
+export async function claimGuestSeat(db: Database, uid: string, roomId: string) {
   const transaction = await runTransaction(ref(db, `${roomPath(roomId)}/meta/guestUid`), (current) => current || uid, { applyLocally: false });
   if (!transaction.committed || transaction.snapshot.val() !== uid) throw new Error('この部屋は満員です。');
   return roomId;

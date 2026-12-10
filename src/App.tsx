@@ -23,6 +23,7 @@ import { beginRound, choiceRequests, createBattle, effectOrder, finishRound, sho
 import { chooseCpuCard, chooseCpuDeck, chooseCpuTarget, nextRandom, toCpuView, type CpuLevel } from './game/cpu';
 import { defaultSettings, loadSettings, saveSettings, type TuningSettings } from './game/settings';
 import { Portal } from './portal/Portal';
+import { setGuestChristmas } from './portal/guest';
 import { callApi, isGuest, portalConfigured, savedSession, type BattleDeckConfig, type BootstrapData, type EconomyUpdate } from './portal/api';
 import { loadBattleMenu } from './portal/battleMenu';
 import { saveBattleDeck } from './portal/battleDeck';
@@ -191,7 +192,7 @@ function App() {
       setAccount(data);
       if (santa) {
         setMode('cpu'); setDeckMode('owned');
-        if (santaPreview || isGuest(session)) callApi<{ event: BootstrapData['christmas'] }>(santaPreview ? 'previewChristmas' : 'getPublicChristmas', isGuest(session) ? null : session).then((result) => { if (!cancelled) setAccount({ ...data,christmas:result.event }); }).catch((failure:Error) => setDeckError(failure.message));
+        if (santaPreview || isGuest(session)) callApi<{ event: BootstrapData['christmas'] }>(santaPreview ? 'previewChristmas' : 'getPublicChristmas', isGuest(session) ? null : session).then((result) => { if (!cancelled) setAccount({ ...data, christmas: isGuest(session) ? setGuestChristmas(result.event ?? null, session) : result.event }); }).catch((failure:Error) => setDeckError(failure.message));
       }
       const playable = data.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId));
       if (!data.economy?.enabled || playable.length < 4) setDeckMode('sample');
@@ -339,7 +340,7 @@ function App() {
 
   const reportResult = async () => {
     const session = savedSession();
-    if (santaPreview || santa && isGuest(session) || !session || !battle || mode !== 'cpu' || !battleId.current || reportingId.current === battleId.current) return;
+    if (santaPreview || !session || !battle || mode !== 'cpu' || !battleId.current || reportingId.current === battleId.current) return;
     const completedBattleId = battleId.current;
     const completedLevel = level;
     const completedResult: CpuResult = battle.outcome === 0 ? 'win' : battle.outcome === 'draw' ? 'draw' : 'loss';

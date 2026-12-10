@@ -17,11 +17,12 @@ import { selectedFromSlots, toDeckSlots, toggleDeckSlot, validDeckSlots, type De
 import { callApi, isGuest, savedSession, type BootstrapData } from '../portal/api';
 import { isBootstrapFresh, patchBootstrapCache, readBootstrapCache, requestBootstrap, writeBootstrapCache } from '../portal/bootstrapCache';
 import { compareCards } from '../data/cardOrder';
-import { connectFirebase, createCodeRoom, disconnectFirebase, firebaseConfigured, firebaseToken, heartbeat, joinCodeRoom, roomPath, setPresence } from './firebase';
+import { claimGuestSeat, connectFirebase, createCodeRoom, createGuestInviteRoom, disconnectFirebase, firebaseConfigured, firebaseToken, heartbeat, joinCodeRoom, roomPath, setPresence } from './firebase';
 import { HEARTBEAT_INTERVAL_MS, opponentTimedOut, phaseSeconds, type PhaseClock } from './presence';
 import { deckCommit, deriveView, myResult, pickCommit, randomSalt, sha256, stateDigest, type OnlineEntry, type OnlineRoom, type OnlineView } from './protocol';
 import { initialOnlineSelection, type OnlinePoolItem } from './selection';
-import { requireMatchingOnlineMode } from './accountMode';
+import { requireRoomAccount } from './accountMode';
+import { guestInviteHash, pendingGuestInviteKey, readGuestInvite } from './guestInvite';
 import { createViewCache } from './viewCache';
 import { RoundPresentation } from './RoundPresentation';
 import { canChooseEffect, presentationStep, resolvedRound } from './presentation';
@@ -52,6 +53,11 @@ export function OnlinePage() {
   const [db, setDb] = useState<Database | null>(null);
   const [uid, setUid] = useState('');
   const [roomId, setRoomId] = useState(roomFromHash);
+  const [invite, setInvite] = useState(() => readGuestInvite(location.hash));
+  const [inviteLink, setInviteLink] = useState(() => {
+    try { return sessionStorage.getItem(`g-card-invite-link:${roomFromHash()}`) || ''; } catch { return ''; }
+  });
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [room, setRoom] = useState<OnlineRoom | null>(null);
   const [view, setView] = useState<OnlineView | null>(null);
   const [code, setCode] = useState('');
@@ -89,10 +95,12 @@ export function OnlinePage() {
   const opponent = room?.players?.[opponentUid];
   const opponentOffline = localConnected && opponentTimedOut(opponent?.lastSeen, elapsed);
   const opponentAway = opponent?.connected === false || Boolean(opponent?.lastSeen && elapsed - opponent.lastSeen >= 10_000);
+  const unranked = Boolean(guestBattle || room?.meta.teacherTest || room?.meta.guestInvite);
   const onlineAvailable = Boolean(guestBattle || account?.online?.enabled || account?.profile.role === 'admin');
   const teacherTestMode = Boolean(account?.profile.role === 'admin' && !account.online?.enabled);
 
   const enterRoom = (id: string) => {
+    setInvite(null);
     if (currentRoom.current === id) return;
     currentRoom.current = id; setRoomId(id); setRoom(null); setView(null); setEntries(null); setSalt(''); setJoined(false); setBusy(false); setReward(null); setReportRetry(0); setPresentation(null); setSeenRound(0); setOpenedRound(0); entered.current = false; actionKey.current.clear(); pointSoundPlayed.current = false; rewardCacheApplied.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
     window.history.replaceState(null, '', `#/online?room=${encodeURIComponent(id)}`);
@@ -127,7 +135,7 @@ export function OnlinePage() {
       const currentRevision = ++revision;
       const next = snapshot.val() as OnlineRoom | null;
       if (!next) { if (!['complete', 'invalid'].includes(rewardStatus.current) && viewPhase.current !== 'forfeit') { setError('部屋が終了しました。'); setRoom(null); } return; }
-      try { requireMatchingOnlineMode(next.meta.guestBattle, guestBattle); }
+      try { requireRoomAccount(next.meta, uid, guestBattle, account?.profile.role === 'admin'); }
       catch (failure) { setError((failure as Error).message); return; }
       setRoom(next);
       void deriveRoomView(next).then((derived) => { if (active && revision === currentRevision) setView(derived); }).catch(() => { if (active && revision === currentRevision) setError('対戦データを確認できません。'); });
@@ -137,7 +145,7 @@ export function OnlinePage() {
       }
     });
     return () => { active = false; unsubscribe(); };
-  }, [db, uid, roomId]);
+  }, [db, uid, roomId, guestBattle, account?.profile.role]);
 
   useEffect(() => {
     if (!db || !uid || !room || !session || !account || joined || !room.meta.guestUid) return;
@@ -148,9 +156,9 @@ export function OnlinePage() {
     void (async () => {
       try {
         const maxLife = account.profile.maxLife;
-        requireMatchingOnlineMode(room.meta.guestBattle, guestBattle);
+        requireRoomAccount(room.meta, uid, guestBattle, account.profile.role === 'admin');
         if (room.meta.teacherTest && account.profile.role !== 'admin') throw new Error('この部屋は管理者のテスト用です。');
-        if (!guestBattle && !room.meta.teacherTest) {
+        if (!unranked) {
           const proof = { battleId: roomId, firebaseToken: await firebaseToken() };
           // Check the old timestamps before presence can erase a mutual disconnect.
           if (room.decks?.[room.meta.hostUid] && room.decks?.[room.meta.guestUid!]) {
@@ -159,7 +167,7 @@ export function OnlinePage() {
           }
           await callApi('onlineJoin', session, { ...proof, uid, deckMode: room.meta.deckMode });
         }
-        await setPresence(db, roomId, uid, room.meta.teacherTest ? uid === room.meta.hostUid ? '先生A' : '先生B' : account.profile.nickname, maxLife);
+        await setPresence(db, roomId, uid, room.meta.teacherTest ? uid === room.meta.hostUid ? '先生A' : '先生B' : account.profile.nickname.slice(0, 8), maxLife);
         setSelectedSlots(toDeckSlots(initialOnlineSelection(onlinePool(account), account.lastDeck))); setJoined(true);
       } catch (failure) { entered.current = false; setError((failure as Error).message); }
     })();
@@ -174,18 +182,18 @@ export function OnlinePage() {
       if (!seenConnection) { seenConnection = true; setLocalConnected(connected); return; }
       if (!connected) { setLocalConnected(false); return; }
       const maxLife = account.profile.maxLife;
-      const nickname = room.meta.teacherTest ? uid === room.meta.hostUid ? '先生A' : '先生B' : account.profile.nickname;
+      const nickname = room.meta.teacherTest ? uid === room.meta.hostUid ? '先生A' : '先生B' : account.profile.nickname.slice(0, 8);
       void (async () => {
         const fresh = (await get(ref(db, roomPath(roomId)))).val() as OnlineRoom | null;
         if (!fresh) throw new Error('この対戦は終了しました。');
         const derived = await deriveView(fresh);
         const players = [fresh.meta.hostUid, fresh.meta.guestUid || ''].map((id) => fresh.players?.[id]);
         const timedOut = players.some((player) => opponentTimedOut(player?.lastSeen, Date.now()));
-        if (!guestBattle && !room.meta.teacherTest && (timedOut || derived.outcome !== null || derived.phase === 'invalid')) {
+        if (!unranked && (timedOut || derived.outcome !== null || derived.phase === 'invalid')) {
           const result = await callApi<Reward>('onlineSettle', session, { battleId: roomId, firebaseToken: await firebaseToken() });
           if (['complete', 'invalid'].includes(result.status)) { if (active) setReward(result); return; }
         }
-        if ((guestBattle || room.meta.teacherTest) && derived.outcome === null && players.every((player) => opponentTimedOut(player?.lastSeen, Date.now()))) {
+        if (unranked && derived.outcome === null && players.every((player) => opponentTimedOut(player?.lastSeen, Date.now()))) {
           if (active) setReward({ status: 'invalid', reason: 'cancelled', result: '', awarded: 0, gPoint: account.profile.gPoint, onlineRewards: 0 });
           return;
         }
@@ -197,7 +205,7 @@ export function OnlinePage() {
       });
     });
     return () => { active = false; unsubscribe(); };
-  }, [db, uid, roomId, joined, room?.meta.battleId, room?.meta.deckMode, room?.meta.hostUid, room?.meta.teacherTest, account]);
+  }, [db, uid, roomId, joined, room?.meta.battleId, room?.meta.deckMode, room?.meta.hostUid, unranked, account]);
 
   useEffect(() => {
     if (!db || !uid || !roomId || !joined || !localConnected || ['forfeit', 'finished', 'invalid'].includes(view?.phase || '') || reward && ['complete', 'invalid'].includes(reward.status)) return;
@@ -248,24 +256,21 @@ export function OnlinePage() {
       await set(ref(db, `${path}/rounds/${view.round}/stateHash/${uid}`), await stateDigest(view));
     });
     if (view.phase === 'final' && !room.final?.[uid]) takeAction('final', () => set(ref(db, `${path}/final/${uid}`), { entries, salt, ...(room.meta.protocolVersion === 2 ? { encryptProofs: encryptProofs(roomId) } : {}) }));
-    if (['finished', 'invalid', 'forfeit'].includes(view.phase) && session && !reward && (guestBattle || room.meta.teacherTest)) takeAction('report', async () => {
+    if (['finished', 'invalid', 'forfeit'].includes(view.phase) && session && !reward && unranked) takeAction('report', async () => {
       const result = view.phase === 'invalid' ? 'draw' : myResult(view, mySide);
-      if (guestBattle || room.meta.teacherTest) {
-        setReward({ status: view.phase === 'invalid' ? 'invalid' : 'complete', result, awarded: 0, gPoint: account?.profile.gPoint ?? 0, onlineRewards: 0 });
-        return;
-      }
+      setReward({ status: view.phase === 'invalid' ? 'invalid' : 'complete', result, awarded: 0, gPoint: account?.profile.gPoint ?? 0, onlineRewards: 0 });
     });
   }, [db, uid, room, view, entries, salt, joined, session, roomId, reward, mySide, account, reportRetry, localConnected, seenRound]);
 
   useEffect(() => {
-    if (!session || guestBattle || room?.meta.teacherTest || !joined || !localConnected || !view || settling.current || reward && ['complete', 'invalid'].includes(reward.status)) return;
+    if (!session || unranked || !joined || !localConnected || !view || settling.current || reward && ['complete', 'invalid'].includes(reward.status)) return;
     if (view.outcome === null && view.phase !== 'invalid' && view.phase !== 'forfeit' && !opponentOffline) return;
     settling.current = true;
     void (async () => {
       const response = await callApi<Reward>('onlineSettle', session, { battleId: roomId, firebaseToken: await firebaseToken() });
       if (currentRoom.current === roomId) { setReward(response); setError(''); }
     })().catch((failure: Error) => { if (currentRoom.current === roomId) setError(failure.message); }).finally(() => { settling.current = false; });
-  }, [session, roomId, room?.meta.teacherTest, joined, localConnected, view?.phase, view?.outcome, reward?.status, reportRetry, opponentOffline]);
+  }, [session, roomId, unranked, joined, localConnected, view?.phase, view?.outcome, reward?.status, reportRetry, opponentOffline]);
 
   useEffect(() => {
     if (!db || !uid || !roomId || !room?.meta.guestUid || !joined || !opponentUid || !opponentOffline || room.forfeit || !view || view.outcome !== null || view.phase === 'invalid' || reward && ['complete', 'invalid'].includes(reward.status)) return;
@@ -285,17 +290,17 @@ export function OnlinePage() {
   }, [reward]);
 
   useEffect(() => {
-    if (!session || guestBattle || !reward || rewardCacheApplied.current || !['complete', 'invalid'].includes(reward.status) || room?.meta.teacherTest) return;
+    if (!session || unranked || !reward || rewardCacheApplied.current || !['complete', 'invalid'].includes(reward.status)) return;
     rewardCacheApplied.current = true;
     patchBootstrapCache(session, (current) => ({ ...current, profile: { ...current.profile, gPoint: reward.gPoint }, daily: { ...current.daily, onlineRewards: reward.onlineRewards } }), true);
-  }, [session, reward, room?.meta.teacherTest]);
+  }, [session, reward, unranked]);
 
   useEffect(() => {
     if (!db || !room || !uid || !reward || !['complete', 'invalid'].includes(reward.status)) return;
     if (!room.receipts?.[uid]) takeAction('receipt', () => set(ref(db, `${roomPath(roomId)}/receipts/${uid}`), true));
     if (room.meta.hostUid === uid && room.meta.guestUid && room.receipts?.[uid] && room.receipts?.[room.meta.guestUid]) {
       takeAction('cleanup', async () => {
-        if (room.meta.code) await remove(ref(db, `codes/${room.meta.code}`));
+        if (room.meta.code && !room.meta.guestInvite) await remove(ref(db, `codes/${room.meta.code}`));
         await remove(ref(db, roomPath(roomId)));
       });
     }
@@ -329,7 +334,7 @@ export function OnlinePage() {
     return toggleDeckSlot(valid, id, canAdd);
   });
   const maxLife = account?.profile.maxLife || 100;
-  const playerName = (name: string) => guestBattle ? name + '（ゲスト）' : name;
+  const playerName = (name: string, side: 0 | 1) => room?.meta.guestBattle || room?.meta.guestInvite && side === 1 ? name + '（ゲスト）' : name;
 
   const startCode = async () => {
     if (!db || !uid || !account || busy || !canBuildDeck) return;
@@ -337,6 +342,38 @@ export function OnlinePage() {
     try { const created = await createCodeRoom(db, uid, teacherTestMode ? '先生A' : account.profile.nickname, maxLife, 'owned', teacherTestMode, guestBattle); enterRoom(created.roomId); setCode(created.code); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
+  };
+  const startGuestInvite = async () => {
+    if (!db || !uid || !session || account?.profile.role !== 'admin' || busy || !canBuildDeck) return;
+    setBusy(true); setError(''); setInviteCopied(false);
+    try {
+      const id = await createGuestInviteRoom(db, uid, account.profile.nickname.slice(0, 8), maxLife);
+      const { proof } = await callApi<{ proof: string }>('createGuestInvite', session, { battleId: id, firebaseToken: await firebaseToken() });
+      const link = new URL(guestInviteHash(id, proof), location.href).href;
+      try { sessionStorage.setItem(`g-card-invite-link:${id}`, link); } catch { /* React can still show the link. */ }
+      setInviteLink(link);
+      enterRoom(id);
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  };
+  const joinGuestInvite = async () => {
+    if (!invite || !db || !uid || !guestBattle || busy || !canBuildDeck) return;
+    setBusy(true); setError('');
+    try {
+      await callApi('verifyGuestInvite', null, { battleId: invite.roomId, proof: invite.proof });
+      enterRoom(await claimGuestSeat(db, uid, invite.roomId));
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  };
+  const continueAsGuest = () => {
+    if (!invite) return;
+    try { sessionStorage.setItem(pendingGuestInviteKey, guestInviteHash(invite.roomId, invite.proof)); }
+    catch { setError('ログイン後、この招待リンクをもう一度開いてください。'); return; }
+    location.hash = '#/home';
+  };
+  const copyInvite = async () => {
+    try { await navigator.clipboard.writeText(inviteLink); setInviteCopied(true); }
+    catch { setError('招待リンクの欄を選択してコピーしてください。'); }
   };
   const joinCode = async () => {
     if (!db || !uid || busy || !canBuildDeck) return;
@@ -356,7 +393,7 @@ export function OnlinePage() {
         if (pending?.mode === 'owned' && JSON.stringify(pending.entries) === JSON.stringify(deck)) nextSalt = pending.salt;
       } catch { /* A new attempt can still be registered. */ }
       sessionStorage.setItem(`g-card-online:${roomId}`, JSON.stringify({ entries: deck, salt: nextSalt, mode: 'owned' }));
-      if (session && !guestBattle && !room.meta.teacherTest) await callApi('onlineDeck', session, { battleId: roomId, deck, salt: nextSalt, firebaseToken: await firebaseToken() });
+      if (session && !unranked) await callApi('onlineDeck', session, { battleId: roomId, deck, salt: nextSalt, firebaseToken: await firebaseToken() });
       await set(ref(db, `${roomPath(roomId)}/decks/${uid}`), { ...(deck.some((item) => item.frameId) ? { frames: deck.map((item) => item.frameId || '') } : {}), types: deck.map((item) => getCard(item.cardId).type), ssr: deck.map((item) => getCard(item.cardId).rarity === 'SSR'), commit: await deckCommit(deck, nextSalt) });
       setEntries(deck); setSalt(nextSalt);
     } catch (failure) { setError((failure as Error).message); }
@@ -399,7 +436,7 @@ export function OnlinePage() {
             const commit = await sha256(`${roomId}:${view.round}:${secretIndex}:${secretTo}:${secretSalt}`);
             const proofs = [...encryptProofs(roomId).filter((item) => item.round !== view.round), { round: view.round, index: secretIndex, to: secretTo, salt: secretSalt }];
             sessionStorage.setItem(encryptKey(roomId), JSON.stringify(proofs));
-            if (session && !guestBattle && !room?.meta.teacherTest) await callApi('onlineDeck', session, { battleId: roomId, encryptProofs: proofs, firebaseToken: await firebaseToken() });
+            if (session && !unranked) await callApi('onlineDeck', session, { battleId: roomId, encryptProofs: proofs, firebaseToken: await firebaseToken() });
             encoded.push({ commit });
           } else encoded.push({ index, ...(['own'].includes(request.kind) ? { to } : {}) });
         }
@@ -441,24 +478,35 @@ export function OnlinePage() {
   }, [elapsed, view, room, joined, entries, roomId, uid, selectedValid, pool, mySide, presentation, openedRound, seenRound, localConnected, opponentAway]);
 
   const leave = () => {
+    setInvite(null); setInviteLink(''); setInviteCopied(false);
     if (db && uid && roomId && room?.players?.[uid]) void set(ref(db, `${roomPath(roomId)}/players/${uid}/connected`), false).catch(() => {});
     currentRoom.current = ''; setRoomId(''); setRoom(null); setView(null); setReward(null); setReportRetry(0); setJoined(false); setPresentation(null); setSeenRound(0); setOpenedRound(0); entered.current = false; forfeitAttempt.current = { pending: false, retryAt: 0 };
     window.history.replaceState(null, '', '#/online');
   };
 
   if (!presentation && reward?.status !== 'invalid' && reward?.reason !== 'forfeit' && presentationStep(view, openedRound, seenRound)) return <main className="app-shell"><LoadingState text="カードをオープンする準備中" /></main>;
-  if (presentation) return <main className="app-shell online-shell app-shell--battle" style={battleBackgroundStyle}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><SoundToggle /></header><section className="online-panel">{room?.meta.teacherTest && <p role="status">管理者テスト対戦 · Gポイントは増減しません</p>}<RoundPresentation key={`${presentation.round}:${openedRound >= presentation.round ? 'result' : 'open'}`} mode={openedRound >= presentation.round ? 'result' : 'open'} view={presentation} side={mySide} names={[playerName(room?.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1'), playerName(room?.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2')]} onClose={() => { setOpenedRound(presentation.round); if (resolvedRound(presentation)) setSeenRound(presentation.round); setPresentation(null); }} /></section></main>;
+  if (presentation) return <main className="app-shell online-shell app-shell--battle" style={battleBackgroundStyle}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><SoundToggle /></header><section className="online-panel">{room?.meta.teacherTest && <p role="status">管理者テスト対戦 · Gポイントは増減しません</p>}<RoundPresentation key={`${presentation.round}:${openedRound >= presentation.round ? 'result' : 'open'}`} mode={openedRound >= presentation.round ? 'result' : 'open'} view={presentation} side={mySide} names={[playerName(room?.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1', 0), playerName(room?.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2', 1)]} onClose={() => { setOpenedRound(presentation.round); if (resolvedRound(presentation)) setSeenRound(presentation.round); setPresentation(null); }} /></section></main>;
   return <main className={`app-shell online-shell${roomId ? ' app-shell--battle' : ''}`} style={roomId ? battleBackgroundStyle : undefined}><header className="app-header"><BrandIdentity /><strong>オンライン対戦</strong><div className="online-header-actions"><SoundToggle />{!guestBattle && <a href="#/ranking" className="text-link">ランキング</a>}</div></header>
-    <section className="panel online-panel"><p className="eyebrow">ONLINE BATTLE</p><h1>友達とカードで対戦</h1>{guestBattle && <p role="status">ゲスト同士の対戦です。自分の所持カード・筋トレ値・最大ライフを使います。ランキングとG報酬は対象外です。</p>}
+    <section className="panel online-panel"><p className="eyebrow">ONLINE BATTLE</p><h1>友達とカードで対戦</h1>{guestBattle && !invite && !room?.meta.guestInvite && <p role="status">ゲスト同士の対戦です。自分の所持カード・筋トレ値・最大ライフを使います。ランキングとG報酬は対象外です。</p>}
       {teacherTestMode && !roomId && <p role="status">管理者テストモードです。同じ学校アカウントを別端末でも開いて対戦できます。Gポイントは増減しません。</p>}
       {account?.profile.role === 'admin' && account.online?.enabled && !roomId && <p role="alert">オンライン対戦を生徒に公開中です。同じ学校アカウントで試す場合は、管理者設定の「オンライン対戦を受付」を0にして再読み込みしてください。</p>}
       {room?.meta.teacherTest && <p role="status">管理者テスト対戦 · Gポイントは増減しません</p>}
-      {room && !room.meta.teacherTest && account?.profile.role === 'admin' && <p role="status">通常対戦の部屋です。同じ学校アカウント同士では参加できません。</p>}
+      {room?.meta.guestInvite && <p role="status">ゲスト招待対戦 · G報酬とランキングは対象外です</p>}
+      {room && !unranked && account?.profile.role === 'admin' && <p role="status">通常対戦の部屋です。同じ学校アカウント同士では参加できません。</p>}
       {room && joined && !localConnected && view?.outcome === null && <p role="status">通信が切れています。再接続を待っています。制限時間は一時停止中です。</p>}
       {room && joined && localConnected && opponentAway && !opponentOffline && view?.outcome === null && <p role="status">相手との通信を確認中です。制限時間は一時停止中です。</p>}
-      {!session ? <p>ホームで学校アカウントかゲストでログインしてください。<a href="#/home">ホームへ戻る</a></p> : !firebaseConfigured ? <p>先生によるFirebaseの接続設定を待っています。</p> : !account || !db ? <LoadingState text="対戦に接続中" cardTips /> : !onlineAvailable ? <p>オンライン対戦は先生が公開すると使えます。</p> : !roomId ? <><p>所持しているカードから4枚を選び、友達と対戦します。最大ライフ {maxLife}</p>{account.needsNickname && <p role="alert">ホームでゲストのニックネームを決めてください。</p>}{!canBuildDeck && <p role="alert">オンライン対戦には自分のカードが4枚必要です。SSRは1枚まで使えます。カード購入でそろえてください。</p>}<div className="button-row"><button className="button button--primary" disabled={busy || !canBuildDeck} onClick={() => { void startCode(); }}>部屋を作る</button></div><label>友達の4桁コード<input inputMode="numeric" maxLength={4} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} /></label><button className="button button--ghost" disabled={busy || !canBuildDeck || code.length !== 4} onClick={() => { void joinCode(); }}>コードで参加</button></> : !room ? <>{error ? <button type="button" className="button button--ghost" onClick={leave}>対戦から戻る</button> : <LoadingState text="部屋を読み込み中" />}</> : room.meta.deckMode !== 'owned' ? <><p role="alert">サンプルカードのオンライン対戦は終了しました。自分のカードで新しい部屋を作ってください。</p>
-        <div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></> : <><p>自分のカード{room.meta.code ? ` · ルームコード ${room.meta.code}` : ''}</p><p>{playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1')} VS {room.meta.guestUid ? playerName(room.players?.[room.meta.guestUid]?.nickname || '相手') : '相手を待っています…'}</p>
-        {!room.meta.guestUid ? <LoadingState text="相手を待っています。コードを友達に伝えてください" /> : !joined ? <LoadingState text="対戦相手の参加を確認中" /> : reward?.status === 'invalid' ? <div role="status"><h2>{reward.reason === 'cancelled' ? '対戦を中断しました' : '無効試合'}</h2><p>{reward.reason === 'cancelled' ? '両者の中断、または対戦の準備中のため、勝利数とGは変わりません。' : '対戦データを確認できなかったため、勝利数とGは変わりません。'}</p></div> : reward?.status === 'complete' && !guestBattle && !room.meta.teacherTest ? <div role="status"><h2>{reward.result === 'draw' ? '引き分け' : reward.reason === 'forfeit' ? reward.result === 'win' ? '不戦勝' : '不戦敗' : reward.result === 'win' ? '勝利！' : '敗北'}</h2><p>{reward.reason === 'forfeit' ? '30秒以上の切断で対戦が終了しました。勝敗を記録しました。G報酬はありません。' : `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G`}</p></div> : view?.phase === 'forfeit' ? <div role="status"><h2>{myResult(view, mySide) === 'win' ? '不戦勝' : '不戦敗'}</h2><p>30秒以上の切断で対戦は終了しました。Gポイントは付与されません。</p>{!guestBattle && !room.meta.teacherTest && <LoadingState text="勝敗を記録中" />}</div> : opponentOffline && view?.outcome === null && view?.phase !== 'invalid' ? <div role="status"><h2>相手の接続が切れました</h2><p>30秒以上戻らなかったため、勝敗を確定しています…</p></div> : view?.phase === 'deck' ? <>
+      {invite && !roomId ? <div className="online-invite">
+        <h2>ゲスト招待対戦</h2><p>先生からの招待です。自分のカードと育成内容で対戦します。</p>
+        {!session || account?.needsNickname ? <button className="button button--primary" onClick={continueAsGuest}>ゲストで続ける</button>
+          : !guestBattle ? <p>ゲストでログインしたブラウザーで、このリンクを開いてください。</p>
+          : !account || !db ? <LoadingState text="対戦に接続中" /> : <button className="button button--primary" disabled={busy || !canBuildDeck} onClick={() => void joinGuestInvite()}>招待された対戦に参加</button>}
+      </div> : !session ? <p>ホームで学校アカウントかゲストでログインしてください。<a href="#/home">ホームへ戻る</a></p> : !firebaseConfigured ? <p>先生によるFirebaseの接続設定を待っています。</p> : !account || !db ? <LoadingState text="対戦に接続中" cardTips /> : !onlineAvailable ? <p>オンライン対戦は先生が公開すると使えます。</p> : !roomId ? <><p>所持しているカードから4枚を選び、友達と対戦します。最大ライフ {maxLife}</p>{account.needsNickname && <p role="alert">ホームでゲストのニックネームを決めてください。</p>}{!canBuildDeck && <p role="alert">オンライン対戦には自分のカードが4枚必要です。SSRは1枚まで使えます。カード購入でそろえてください。</p>}<div className="button-row"><button className="button button--primary" disabled={busy || !canBuildDeck} onClick={() => { void startCode(); }}>部屋を作る</button>{account.profile.role === 'admin' && <button className="button button--ghost" disabled={busy || !canBuildDeck} onClick={() => void startGuestInvite()}>ゲストを招待して対戦</button>}</div><label>友達の4桁コード<input inputMode="numeric" maxLength={4} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} /></label><button className="button button--ghost" disabled={busy || !canBuildDeck || code.length !== 4} onClick={() => { void joinCode(); }}>コードで参加</button></> : !room ? <>{error ? <button type="button" className="button button--ghost" onClick={leave}>対戦から戻る</button> : <LoadingState text="部屋を読み込み中" />}</> : room.meta.deckMode !== 'owned' ? <><p role="alert">サンプルカードのオンライン対戦は終了しました。自分のカードで新しい部屋を作ってください。</p>
+        <div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></> : <><p>自分のカード{room.meta.code && !room.meta.guestInvite ? ` · ルームコード ${room.meta.code}` : ''}</p><p>{playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1', 0)} VS {room.meta.guestUid ? playerName(room.players?.[room.meta.guestUid]?.nickname || '相手', 1) : '相手を待っています…'}</p>
+        {!room.meta.guestUid && room.meta.guestInvite ? <div className="online-invite">
+          <p>招待リンクを相手に渡してください。有効時間は約25分です。</p>
+          {inviteLink && <><label>ゲスト招待リンク<input value={inviteLink} readOnly onFocus={event => event.currentTarget.select()} /></label>
+          <button className="button button--primary" onClick={() => void copyInvite()}>{inviteCopied ? 'コピーしました' : '招待リンクをコピー'}</button></>}
+        </div> : !room.meta.guestUid ? <LoadingState text="相手を待っています。コードを友達に伝えてください" /> : !joined ? <LoadingState text="対戦相手の参加を確認中" /> : reward?.status === 'invalid' ? <div role="status"><h2>{reward.reason === 'cancelled' ? '対戦を中断しました' : '無効試合'}</h2><p>{reward.reason === 'cancelled' ? '両者の中断、または対戦の準備中のため、勝利数とGは変わりません。' : '対戦データを確認できなかったため、勝利数とGは変わりません。'}</p></div> : reward?.status === 'complete' && !unranked ? <div role="status"><h2>{reward.result === 'draw' ? '引き分け' : reward.reason === 'forfeit' ? reward.result === 'win' ? '不戦勝' : '不戦敗' : reward.result === 'win' ? '勝利！' : '敗北'}</h2><p>{reward.reason === 'forfeit' ? '30秒以上の切断で対戦が終了しました。勝敗を記録しました。G報酬はありません。' : `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G`}</p></div> : view?.phase === 'forfeit' ? <div role="status"><h2>{myResult(view, mySide) === 'win' ? '不戦勝' : '不戦敗'}</h2><p>30秒以上の切断で対戦は終了しました。Gポイントは付与されません。</p>{!unranked && <LoadingState text="勝敗を記録中" />}</div> : opponentOffline && view?.outcome === null && view?.phase !== 'invalid' ? <div role="status"><h2>相手の接続が切れました</h2><p>30秒以上戻らなかったため、勝敗を確定しています…</p></div> : view?.phase === 'deck' ? <>
           <h2>カードを4枚選ぶ</h2><SsrGuide compact />
           <p>制限時間90秒。相手には種類とSSRかどうかが見え、カード名はラウンドまで隠れます。SSRは1枚までです。</p>
           {room.decks?.[uid] ? <LoadingState text="相手の準備を待っています" /> : <>
@@ -488,7 +536,7 @@ export function OnlinePage() {
               return <button key={item.id} disabled={selectedValid.length >= 4 || card.rarity === 'SSR' && selectedSsr >= 1} onClick={() => toggleSelectedCard(item.id)}><Card preview frameId={item.frameId} card={card} trainLevel={item.trainLevel} damage={cardSelectionStats(card, item.trainLevel).damage} width={110} /><strong>{card.name}</strong><BattleCardStats card={card} trainLevel={item.trainLevel} /><small>{card.rarity} · {typeLabels[card.type]}</small></button>;
             })}</div>
           </>}
-        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || guestBattle || room.meta.teacherTest ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <><OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手')} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
+        </> : !view ? <LoadingState text="対戦を読み込み中" /> : view.phase === 'invalid' ? <div role="alert"><h2>無効試合</h2><p>{view.error}</p></div> : view.phase === 'finished' ? <><h2>{reward?.status === 'invalid' ? '無効試合' : myResult(view, mySide) === 'win' ? reward?.status === 'complete' || unranked ? '勝利！' : '勝利・記録確認中' : myResult(view, mySide) === 'draw' ? '引き分け' : '敗北'}</h2><p>ライフ {view.life[mySide]} 対 {view.life[mySide === 0 ? 1 : 0]}</p><p role="status">{room.meta.guestInvite ? 'ゲスト招待対戦が終了しました。G報酬とランキングは対象外です。' : guestBattle ? 'ゲスト対戦が終了しました。ランキングとG報酬は対象外です。' : room.meta.teacherTest ? '管理者テスト対戦のためGポイントは増減しません。' : reward?.status === 'complete' ? `結果を記録しました · 報酬 +${reward.awarded}G · 所持 ${reward.gPoint}G` : reward?.status === 'invalid' ? '対戦結果を確認できなかったため、勝利数と報酬は記録されません。' : 'サーバーで勝敗を確認し、勝利数と報酬を記録しています。'}</p></> : <><OnlineBattleBoard view={view} side={mySide} entries={entries} opponentName={playerName(opponent?.nickname || '相手', mySide === 0 ? 1 : 0)} busy={busy} waiting={view.phase === 'select' && Boolean(room.rounds?.[String(view.round)]?.commit?.[uid])} onPick={(index) => { void selectPick(index); }}>
           {view.phase === 'reveal' ? <p role="status">お互いのカードを公開中…</p>
             : view.phase === 'target' || view.phase === 'swapReveal' || view.phase === 'intelReveal' ? <OnlineEffectPicker
                 view={view} side={mySide} entries={entries} legacy={room.meta.protocolVersion !== 2}
@@ -497,7 +545,7 @@ export function OnlinePage() {
             : view.phase === 'verify' && view.reveal ? <p role="status">次のラウンドを同期中…</p>
             : <p role="status">デッキの最終確認中…</p>}
         </OnlineBattleBoard></>}
-        {view && reward?.status !== 'invalid' && view.phase !== 'invalid' && (reward?.status === 'complete' || ['finished', 'forfeit'].includes(view.phase)) && <BattleHistory rounds={view.history ?? []} side={mySide} names={[playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1'), playerName(room.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2')]} />}
+        {view && reward?.status !== 'invalid' && view.phase !== 'invalid' && (reward?.status === 'complete' || ['finished', 'forfeit'].includes(view.phase)) && <BattleHistory rounds={view.history ?? []} side={mySide} names={[playerName(room.players?.[room.meta.hostUid]?.nickname || 'プレイヤー1', 0), playerName(room.players?.[room.meta.guestUid || '']?.nickname || 'プレイヤー2', 1)]} />}
         <div className="button-row"><button className="button button--ghost" onClick={leave}>対戦から戻る</button></div></>}
       {busy && <p className="online-action-working" role="status"><span aria-hidden="true" />対戦操作を送信中…</p>}
       {error && <p role="alert" className="portal-error">{error}</p>}

@@ -66,11 +66,33 @@ function gcGetTest_(token, payload) {
   const own = gcLearnResponses_(identity.email, test.testId);
   const attemptsToday = gcLearnAttemptsToday_(own);
   if (attemptsToday >= GC_TEST_DAILY_LIMIT) gcError_('DAILY_TEST_LIMIT', 'このテストは今日は2回受験済みです。日本時間の0時を過ぎると、また受けられます');
+  return gcLearnPaper_(test, own.length + 1, attemptsToday + 1);
+}
+function gcLearnPaper_(test, attemptNo, attemptToday) {
   const questions = gcLearnQuestions_(test.testId, false);
   if (!questions.length) gcError_('NOT_AVAILABLE', 'このテストには問題がありません');
   if (test.settings.shuffleQuestions) questions.sort(function () { return Math.random() - .5; });
   questions.forEach(function (q) { if (q.shuffleOptions && Array.isArray(q.options.choices)) q.options.choices.sort(function () { return Math.random() - .5; }); });
-  return { testId: test.testId, title: test.title, description: test.description, sections: test.sections, questions: questions, attemptNo: own.length + 1, attemptToday: attemptsToday + 1, dailyAttemptLimit: GC_TEST_DAILY_LIMIT };
+  return { testId: test.testId, title: test.title, description: test.description, sections: test.sections, questions: questions, attemptNo: attemptNo, attemptToday: attemptToday, dailyAttemptLimit: GC_TEST_DAILY_LIMIT };
+}
+function gcGuestTestAvailable_(test) {
+  return test.published && test.settings.guestAllowed === true && !test.settings.archivedAt && gcLearnWindow_(test.settings.startAt, test.settings.endAt);
+}
+function gcListGuestTests_() {
+  return gcLearnRows_('Tests').map(gcLearnTest_).filter(gcGuestTestAvailable_).map(function (test) {
+    return { testId: test.testId, title: test.title, description: test.description, endAt: test.settings.endAt || '' };
+  });
+}
+function gcGuestTest_(payload, grading) {
+  const test = gcLearnTestById_(String(payload.testId || ''));
+  if (!gcGuestTestAvailable_(test)) gcError_('NOT_AVAILABLE', 'このテストはゲストでは受けられません');
+  if (!grading) return Object.assign(gcLearnPaper_(test, 1, 1), { revision: test.updatedAt });
+  if (payload.revision !== test.updatedAt) gcError_('TEST_CHANGED', 'テストが更新されました。開き直して回答してください');
+  const grade = gcLearnGrade_(gcLearnQuestions_(test.testId, true), payload.answers);
+  const finishedAt = new Date().toISOString(), event = gcChristmasConfig_().live;
+  const eventId = gcChristmasActive_(event, Date.parse(finishedAt)) &&
+    [event.knowledgeTestId, event.secondKnowledgeTestId].includes(test.testId) ? event.eventId : '';
+  return { title: test.title, perfect: grade.maxScore > 0 && grade.auto === grade.maxScore, finishedAt: finishedAt, eventId: eventId };
 }
 function gcLearnNormalize_(value, options) {
   let text = String(value || '').trim();
@@ -136,19 +158,23 @@ function gcLearnResult_(identity, test, row) {
   // 回答は保存しない。問題別の結果は提出直後の応答だけで返す。
   return result;
 }
-function gcSubmitTest_(token, payload, requestId) {
-  const identity = gcSession_(token, false); gcLearningAccess_(identity); const id = gcRequestId_(requestId); const testId = String(payload.testId || '');
-  if (!payload.answers || typeof payload.answers !== 'object' || JSON.stringify(payload.answers).length > 100000) gcError_('BAD_REQUEST', '回答を確認してください');
-  // 問題の読み込みと採点はロックの外で行う。35人の同時送信時も、残高更新だけを順番に処理する。
-  const paper = gcLearnTestById_(testId);
-  const questions = gcLearnQuestions_(testId, true); if (!questions.length) gcError_('NOT_AVAILABLE', '問題がありません');
+function gcLearnGrade_(questions, answers) {
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 100000) gcError_('BAD_REQUEST', '回答を確認してください');
+  if (!questions.length) gcError_('NOT_AVAILABLE', '問題がありません');
   let auto = 0; let maxScore = 0;
   questions.forEach(function (q) {
-    const answer = payload.answers[q.questionId];
+    const answer = answers[q.questionId];
     if (!gcLearnValidAnswer_(q, answer)) gcError_('BAD_ANSWER', '未回答または形式の違う答えがあります');
     if (q.type === 'paragraph' && q.points > 0) gcError_('BAD_TEST', '長文問題の配点を0にしてください');
     auto += gcLearnAutoScore_(q, answer); maxScore += q.points;
   });
+  return { auto: auto, maxScore: maxScore };
+}
+function gcSubmitTest_(token, payload, requestId) {
+  const identity = gcSession_(token, false); gcLearningAccess_(identity); const id = gcRequestId_(requestId); const testId = String(payload.testId || '');
+  // Read and grade before taking the lock used for saved school results.
+  const paper = gcLearnTestById_(testId), questions = gcLearnQuestions_(testId, true);
+  const grade = gcLearnGrade_(questions, payload.answers), auto = grade.auto, maxScore = grade.maxScore;
   return gcWithLock_(function () {
     const test = gcLearnTestById_(testId); const own = gcLearnResponses_(identity.email, testId);
     const old = own.find(function (row) { return row[0] === id; }); if (old) { gcChristmasRecord_(identity.email, { kind: 'test', testId: testId, score: Number(old[7]), maxScore: Number(old[8]), startedAt: String(old[11]) }); return Object.assign(gcLearnResult_(identity, test, old), { frames: gcFrames_(identity.email), christmas: gcChristmasView_(identity.email, false) }); }
@@ -331,7 +357,7 @@ function gcLearnValidateTest_(test, questions) {
   if (test.published === true && settings.startAt && settings.endAt && Date.parse(settings.startAt) >= Date.parse(settings.endAt)) gcError_('BAD_TEST', '公開終了を公開開始より後にしてください');
   const rows = questions.map(function (q, i) { return gcLearnQuestionRow_(test.testId, q, i, sectionIds, test.published === true); });
   if (test.published === true && !rows.length) gcError_('BAD_TEST', '公開するテストに問題を追加してください');
-  const savedSettings = { startAt: String(settings.startAt || ''), endAt: String(settings.endAt || ''), targetClasses: settings.targetClasses.map(String), attemptLimit: limit, resultRelease: settings.resultRelease, resultDetail: settings.resultDetail, pointMultiplier: multiplier, shuffleQuestions: settings.shuffleQuestions === true, resultsPublished: settings.resultsPublished === true };
+  const savedSettings = { startAt: String(settings.startAt || ''), endAt: String(settings.endAt || ''), targetClasses: settings.targetClasses.map(String), attemptLimit: limit, resultRelease: settings.resultRelease, resultDetail: settings.resultDetail, pointMultiplier: multiplier, shuffleQuestions: settings.shuffleQuestions === true, resultsPublished: settings.resultsPublished === true, guestAllowed: settings.guestAllowed === true };
   return { title: title, sections: sections, settings: savedSettings, questionRows: rows };
 }
 

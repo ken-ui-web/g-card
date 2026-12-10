@@ -537,6 +537,26 @@ assert.equal(sheets.get('PointLog').rows.find((row) => row[4] === runRequestId)[
 assert.equal(call('gcTrain_', runnerToken, { items: [{ kind: 'run', count: 3 }] }, runRequestId).runCount, 3, '再送しても走り込みを二重に記録しない');
 require('./test-online-settlement.cjs')({ call, context, sheets, token, studentToken, email, student, id });
 console.log('GAS economy and admin: rewards, duplicate requests, access, audit, export, authoritative online settlement OK');
+{
+  const battleId = id(), hostUid = 'guest-invite-host', expiresAt = Date.now() + 60_000;
+  const payload = { battleId, firebaseToken: 'invite-host-fixture' };
+  const room = { meta: { battleId, hostUid, deckMode: 'owned', guestInvite: true, expiresAt } };
+  context.UrlFetchApp = {
+    fetch: url => ({
+      getResponseCode: () => 200,
+      getContentText: () => JSON.stringify(url.includes('accounts:lookup') ? { users: [{ localId: hostUid }] } : room),
+    }),
+  };
+  assert.throws(() => call('gcCreateGuestInvite_', studentToken, payload), /管理者のみ/);
+  const { proof } = call('gcCreateGuestInvite_', token, payload);
+  assert.equal(call('gcVerifyGuestInvite_', { battleId, proof }).verified, true);
+  assert.throws(() => call('gcVerifyGuestInvite_', { battleId: id(), proof }), /無効か期限切れ/);
+  const expiredAt = String(Date.now() - 1);
+  const expired = expiredAt + '.' + call('gcGuestInviteSignature_', battleId, expiredAt);
+  assert.throws(() => call('gcVerifyGuestInvite_', { battleId, proof: expired }), /無効か期限切れ/);
+  assert.throws(() => call('gcOnlineEvidence_', payload), /学校アカウントの対戦記録/);
+  delete context.UrlFetchApp;
+}
 require('./test-christmas.cjs')({ call, context, sheets, token, studentToken, email, student, id });
 assert.equal(call('gcDispatch_', { action: 'getPublicTower' }).published, false);
 assert.throws(() => call('gcTowerGet_', studentToken, true), /管理者のみ/);

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createCodeRoom, joinCodeRoom } from './firebase';
+import { claimGuestSeat, createCodeRoom, createGuestInviteRoom, joinCodeRoom } from './firebase';
+import { requireRoomAccount } from './accountMode';
+import { guestInviteHash, readGuestInvite } from './guestInvite';
 import type { Database } from 'firebase/database';
 
 const mock = vi.hoisted(() => ({
@@ -50,4 +52,20 @@ describe('ゲストの部屋コード対戦', () => {
     expect(mock.transaction).not.toHaveBeenCalled();
     await expect(joinCodeRoom(db, 'student', '1234', 'owned')).resolves.toBe('test');
   });
+});
+
+it('管理者と招待ゲストの所持カード対戦は4桁コードを公開しない', async () => {
+  const roomId = await createGuestInviteRoom(db, 'host', '先生', 130);
+  expect(mock.transaction).not.toHaveBeenCalled();
+  const room = mock.set.mock.calls[0][1];
+  expect(room.meta).toMatchObject({ hostUid: 'host', deckMode: 'owned', guestInvite: true });
+  expect(room.players.host.maxLife).toBe(130);
+  const proof = `${room.meta.expiresAt}.${'x'.repeat(43)}`;
+  expect(readGuestInvite(guestInviteHash(roomId, proof))).toEqual({ roomId, proof });
+  expect(() => requireRoomAccount(room.meta, 'host', false, true)).not.toThrow();
+  expect(() => requireRoomAccount(room.meta, 'host', false, false)).toThrow('管理者');
+  expect(() => requireRoomAccount(room.meta, 'visitor', false, false)).toThrow('ゲスト');
+  expect(() => requireRoomAccount(room.meta, 'visitor', true, false)).not.toThrow();
+  await expect(claimGuestSeat(db, 'visitor', roomId)).resolves.toBe(roomId);
+  expect(mock.transaction).toHaveBeenCalledWith(`rooms/${roomId}/meta/guestUid`, expect.any(Function), { applyLocally: false });
 });
