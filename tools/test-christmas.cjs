@@ -16,6 +16,9 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   assert.equal(call('gcBootstrap_',studentToken).cardMaster.some((card)=>card.cardId==='G023'),false);
   assert.throws(()=>call('gcGetChristmas_',studentToken,true),/管理者のみ/);
   assert.throws(()=>call('gcAdminSaveChristmas_',studentToken,{action:'publish'}),/管理者のみ/);
+  assert.throws(()=>call('gcAdminChristmasProgress_',null),/ログイン/);
+  assert.throws(()=>call('gcAdminChristmasProgress_',studentToken),/管理者のみ/);
+  assert.equal(call('gcAdminChristmasProgress_',token).cpuTarget,null);
   const knowledge=id(),secondKnowledge=id(),section=id(),question=id(),secondQuestion=id();
   const definition=(testId,title)=>({testId,title,description:'',sections:[{sectionId:section,title:'問題',description:''}],settings:{startAt:'',endAt:'',targetClasses:[],attemptLimit:0,resultRelease:'immediate',resultDetail:'score',pointMultiplier:0},published:true});
   const base={sectionId:section,options:{choices:['A','B']},required:true,shuffleOptions:false,feedbackCorrect:'',feedbackWrong:''};
@@ -80,6 +83,11 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   oldPurchaseLog.appendRow([id(),student,'starter','[]',new Date().toISOString(),false]);
   assert.equal(call('gcChristmasView_',student,false).progress.packPurchased,false,'通常パックでは達成しない');
   assert.equal(call('gcFrames_',student).length,0,'限定パック購入前はフレームを付与しない');
+  const studentName = sheets.get('Users').rows.find(row=>row[0]===student)[4];
+  const report = () => call('gcAdminChristmasProgress_',token);
+  const studentProgress = () => report().players.find(player=>player.name===studentName);
+  assert.equal(studentProgress().packsBought,0,'期間外の購入や通常パックを集計しない');
+  assert.equal(studentProgress().complete,false);
   const pack=call('gcPublicShopConfig_').packs.find((pack)=>pack.eventId);
   assert.equal(pack.price,1); assert.equal(pack.imageKey,'christmas');
   const purchase=id();
@@ -92,6 +100,8 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   } finally { frameSheet.appendRow=appendFrame; }
   assert.equal(firstPurchase.acquired.length,pack.cardsPerPack,'付与が中断しても購入結果は返す');
   assert.equal(firstPurchase.christmas.progress.frameAwarded,false);
+  assert.equal(studentProgress().complete,true,'4条件が揃えば全達成を表示する');
+  assert.equal(studentProgress().frameAwarded,false,'実際の付与前はフレーム未獲得を表示する');
   assert.equal(call('gcChristmasView_',student,false).progress.packPurchased,true,'確定済みの購入記録だけで達成を表示する');
   const acquired=call('gcOpenPack_',studentToken,{packId:pack.packId},purchase);
   assert.equal(acquired.christmas.progress.frameAwarded,true,'再送で報酬の付与を完了する');
@@ -110,6 +120,14 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   const replay3=call('gcOpenPack_',studentToken,{packId:pack.packId},thirdId);
   assert.equal(replay3.gPoint,p3.gPoint);assert.equal(replay3.christmasPurchases,3);
   const p4=call('gcOpenPack_',studentToken,{packId:pack.packId},id());assert.equal(p4.guaranteedSanta,false);
+  const santaCountBeforeSale=sheets.get('OwnedCards').rows.filter(row=>row[1]===student&&row[2]==='G023'&&!row[6]).length;
+  assert.ok(santaCountBeforeSale > 0);
+  call('gcSellCard_',studentToken,{ownedId:p4.acquired[0].ownedId},id());
+  assert.equal(studentProgress().santaAcquired,santaCountBeforeSale,'売却済みも累計入手に含める');
+  assert.equal(studentProgress().santaOwned,santaCountBeforeSale-1,'現在所持から売却済みのカードを除く');
+  assert.equal(studentProgress().packsBought,4,'パックの再送を二重集計しない');
+  assert.equal(studentProgress().frameAwarded,true);
+  assert.ok(!JSON.stringify(report()).includes(student),'集計レスポンスにメールアドレスを出さない');
   assert.equal(call('gcPackMaster_').find((item)=>item.packId==='all-cards').cardPool.includes('G023'),false);
   assert.equal(call('gcFrames_',student).length,1,'全達成で一度だけフレームを付与');
   assert.equal(call('gcFrames_',student)[0].noticeSeen,false);
@@ -129,6 +147,7 @@ module.exports = ({call,context,sheets,token,studentToken,email,student,id}) => 
   assert.equal(call('gcOwned_',student).filter((card)=>card.frameId).length,1,'終了後も付け替えできる');
   assert.equal(call('gcBootstrap_',studentToken).cardMaster.some((card)=>card.cardId==='G023'),true,'イベント後も所持カードを使える');
   assert.equal(call('gcChristmasProgress_',student).values[6],true,'公開停止でも達成記録を保持');
+  assert.equal(studentProgress().frameAwarded,true,'公開停止後も獲得一覧を確認できる');
   // Fusion remains available after the event ends. The wire slot trainLevel=1
   // carries the SR fusion; free Santa training never increases trainingSpent.
   const fusionEmail='fusion@'+student.split('@')[1],now=new Date().toISOString();

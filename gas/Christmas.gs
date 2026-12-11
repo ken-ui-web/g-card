@@ -182,6 +182,57 @@ function gcAdminChristmas_(token) {
   gcWithLock_(function () { gcChristmasEnsureCard_(); });
   return { config: gcChristmasConfig_(), tests: gcLearnRows_('Tests').map(function (row) { return { testId: String(row[0]), title: String(row[1]), published: row[5] === true }; }), cards: gcCardMaster_() };
 }
+function gcAdminChristmasProgress_(token) {
+  gcSession_(token, true);
+  const event = gcChristmasConfig_().live;
+  const accountKey = function (email) { return String(email).trim().toLowerCase(); };
+  const cards = new Map(), progress = new Map(), purchases = new Map(), frames = new Set();
+  gcAdminRows_('OwnedCards').forEach(function (row) {
+    if (row[2] !== 'G023') return;
+    const key = accountKey(row[1]), count = cards.get(key) || { acquired: 0, owned: 0 };
+    count.acquired++;
+    if (!row[6]) count.owned++;
+    cards.set(key, count);
+  });
+  gcAdminRows_('EventProgress').forEach(function (row) {
+    if (row[0] === GC_CHRISTMAS_ID) progress.set(accountKey(row[1]), row);
+  });
+  gcAdminRows_('PlayerFrames').forEach(function (row) {
+    if (row[1] === GC_CHRISTMAS_ID) frames.add(accountKey(row[0]));
+  });
+  const receiptSheet = gcBook_().getSheetByName('ChristmasPurchases');
+  if (event && receiptSheet && receiptSheet.getLastRow() > 1) {
+    receiptSheet.getRange(2, 1, receiptSheet.getLastRow() - 1, 5).getValues().forEach(function (row) {
+      if (!row[0] || row[2] !== GC_CHRISTMAS_ID || !gcChristmasPackPurchased_(event, [row])) return;
+      const key = accountKey(row[1]);
+      purchases.set(key, (purchases.get(key) || 0) + 1);
+    });
+  }
+  const seen = new Set();
+  const players = gcAdminRows_('Users').filter(function (row) {
+    const key = accountKey(row[0]);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(function (row, index) {
+    const key = accountKey(row[0]), record = progress.get(key) || [];
+    const santa = cards.get(key) || { acquired: 0, owned: 0 };
+    const knowledgeDone = record[2] === true;
+    const secondKnowledgeDone = Boolean(event && gcChristmasSecondKnowledgeDone_(event, record));
+    const santaWins = Number(record[4] || 0), packsBought = purchases.get(key) || 0;
+    const frameAwarded = frames.has(key);
+    const complete = Boolean(event && knowledgeDone && secondKnowledgeDone && santaWins >= event.cpuWins && packsBought > 0);
+    return {
+      id: index, name: String(row[4] || row[5] || (row[1] === 'admin' ? '管理者' : '氏名未登録')),
+      className: String(row[2] || ''), number: String(row[3] || ''), admin: row[1] === 'admin',
+      santaAcquired: santa.acquired, santaOwned: santa.owned, knowledgeDone: knowledgeDone,
+      secondKnowledgeDone: secondKnowledgeDone, santaWins: santaWins, packsBought: packsBought,
+      complete: complete, frameAwarded: frameAwarded,
+      participating: Boolean(santa.acquired || progress.has(key) || packsBought || frameAwarded),
+    };
+  });
+  return { players: players, cpuTarget: event ? event.cpuWins : null, checkedAt: new Date().toISOString() };
+}
 function gcChristmasValidate_(input, publication) {
   const value = JSON.parse(JSON.stringify(input || {})), initial = gcChristmasDefault_();
   Object.keys(initial).forEach(function (key) { if (value[key] === undefined) value[key] = initial[key]; });

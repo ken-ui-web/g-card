@@ -285,6 +285,7 @@ function gcDispatch_(request) {
     case 'createGuestInvite': return gcCreateGuestInvite_(request.session, request.payload || {});
     case 'verifyGuestInvite': return gcVerifyGuestInvite_(request.payload || {});
     case 'adminGetChristmas': return gcAdminChristmas_(request.session);
+    case 'adminChristmasProgress': return gcAdminChristmasProgress_(request.session);
     case 'adminSaveChristmas': return gcAdminSaveChristmas_(request.session, request.payload || {});
     case 'getChristmas': return gcGetChristmas_(request.session, false);
     case 'previewChristmas': return gcGetChristmas_(request.session, true);

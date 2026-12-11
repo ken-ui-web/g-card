@@ -6,6 +6,7 @@ import { LoadingState } from '../components/LoadingState';
 import { eventDate } from './ChristmasPage';
 import { santaDecks } from '../game/santaDecks';
 import { getCard } from '../data/cards';
+import { AdminChristmasProgress } from './AdminChristmasProgress';
 import './christmas.css';
 
 type Config = { draft: ChristmasConfig; live: ChristmasConfig | null; revision: string };
@@ -14,6 +15,7 @@ const localDate = (value: string) => value ? new Date(Date.parse(value) + 9*3600
 
 export function AdminChristmas({ session, onDirtyChange }: { session: string; onDirtyChange?: (dirty:boolean) => void }) {
   const [data, setData] = useState<Data | null>(null), [draft, setDraft] = useState<ChristmasConfig | null>(null);
+  const [page, setPage] = useState<'settings' | 'progress'>('settings');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const load = () => { setError(''); callApi<Data>('adminGetChristmas', session).then((value) => { setData(value); setDraft(value.config.draft); }).catch((failure: Error) => setError(failure.message)); };
   useEffect(load, [session]);
@@ -38,6 +40,11 @@ export function AdminChristmas({ session, onDirtyChange }: { session: string; on
   const changed = JSON.stringify(draft) !== JSON.stringify(data.config.draft);
   const cards = (field: 'cardPool'|'cpuCards') => <div className="christmas-admin-cards">{['rock','scissors','paper'].map((type,i) => <fieldset key={type}><legend>{['グー','チョキ','パー'][i]}</legend><div>{data.cards.filter((card) => card.type === type).sort(compareCards).map((card) => <label key={card.cardId} title={card.text}><input type="checkbox" checked={draft[field].includes(card.cardId)} onChange={(e) => set(field, e.target.checked ? [...draft[field],card.cardId] : draft[field].filter((id) => id !== card.cardId))} /><span>{card.name} <b className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</b><small>{card.text}</small></span></label>)}</div></fieldset>)}</div>;
   return <section className="panel admin-stage-panel christmas-admin"><p className="eyebrow">CHRISTMAS EVENT</p><h2>クリスマスイベント</h2><p>公開状態：<b>{data.config.live?.published ? '公開中' : '準備中・非公開'}</b>。設定はまず下書きとして保存し、準備できたら一括公開します。停止・再公開しても進捗は消えません。</p>
+    <div className="admin-stage-tabs" role="group" aria-label="クリスマスイベント管理">
+      <button type="button" className={page === 'settings' ? 'is-active' : ''} aria-pressed={page === 'settings'} onClick={() => setPage('settings')}>開催設定</button>
+      <button type="button" className={page === 'progress' ? 'is-active' : ''} aria-pressed={page === 'progress'} onClick={() => setPage('progress')}>進捗・獲得状況</button>
+    </div>
+    {page === 'progress' ? <AdminChristmasProgress key={session} session={session} /> : <>
     <div className="christmas-admin-actions"><button className="button button--ghost" disabled={busy} onClick={() => void save('save')}>{busy ? '保存中…' : '準備中の設定を保存'}</button><a className="button button--ghost" href="#/christmas?preview=1" onClick={(e) => { if (changed) { e.preventDefault(); setError('先に「準備中の設定を保存」を押してください。'); } }}>先生用プレビュー</a><button className="button button--primary" disabled={busy} onClick={() => void save('publish')}>この設定でまとめて公開</button>{data.config.live?.published && <button className="button button--ghost" disabled={busy} onClick={() => void save('pause')}>公開を停止</button>}</div>
     {error && <p role="alert" className="portal-error">{error}</p>}{notice && <p role="status" className="economy-message">{notice}</p>}
     <fieldset disabled={busy}>
@@ -67,5 +74,6 @@ export function AdminChristmas({ session, onDirtyChange }: { session: string; on
     </fieldset>
     <fieldset disabled={busy}><legend>サンタCPU</legend><div className="christmas-form-grid"><label>最大ライフ<input type="number" min={1} max={9999} value={draft.cpuLife} onChange={(e) => set('cpuLife',Number(e.target.value))} /></label><label>筋トレ値（各カードの上限まで）<input type="number" min={0} max={20} value={draft.cpuTraining} onChange={(e) => set('cpuTraining',Number(e.target.value))} /></label></div><p>対戦ごとに以下の5種類から抽選します。サンタアッパーは固定・白銀フレーム装着。限定SRは合成済みの性能です。グーカードの筋トレは上記の設定を使います。</p><ul className="santa-deck-presets">{santaDecks.map(deck => <li key={deck.id}><div><strong>案{deck.id} · {deck.name}</strong><b>{deck.weight}%</b></div><p>{deck.cards.map(id => getCard(id).name).join(' ／ ')}</p></li>)}</ul></fieldset>
     <fieldset disabled={busy}><legend>クリスマス限定パック</legend><div className="christmas-form-grid"><label>価格（G）<input type="number" min={1} max={100000} value={draft.packPrice} onChange={(e) => set('packPrice',Number(e.target.value))} /></label><label>1パックの枚数<input type="number" min={1} max={10} value={draft.packSize} onChange={(e) => set('packSize',Number(e.target.value))} /></label></div><div className="christmas-form-grid">{['N','R','SR','SSR'].map((rarity) => <label key={rarity}>{rarity}の排出率（%）<input type="number" min={0} max={100} step="0.1" value={draft.rarityRates[rarity]} onChange={(e) => set('rarityRates',{ ...draft.rarityRates,[rarity]:Number(e.target.value) })} /></label>)}</div><p>合計 {Object.values(draft.rarityRates).reduce((sum,n) => sum+n,0)}%。サンタアッパー・スノーブレード・聖夜のプレゼントを収録し、SRにも排出率を設定してください。累計3パック目にサンタアッパー1枚確定（1人1回）です。SSRがサンタアッパーだけなら、SSR当選時は必ずサンタアッパーが出ます。</p>{cards('cardPool')}</fieldset>
+    </>}
   </section>;
 }

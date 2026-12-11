@@ -22,3 +22,112 @@
 @media(max-width:1000px){.christmas-hero{grid-template-columns:1fr;gap:30px}.christmas-showcase{max-width:760px;width:100%;margin-inline:auto}.christmas-showcase__art{height:clamp(180px,31vw,270px)}}
 @media(max-width:550px){.christmas-showcase{gap:12px}.christmas-showcase__art{height:clamp(95px,31vw,165px)}.christmas-showcase figcaption{margin-top:14px;gap:4px}.christmas-showcase figcaption small{font-size:9px;min-height:2.8em}.christmas-showcase figcaption strong{font-size:12px}}
 .santa-deck-presets{list-style:none;padding:0;display:grid;gap:10px}.santa-deck-presets li{padding:14px 16px;border:1px solid #8da9c255;border-radius:12px;background:#101d35}.santa-deck-presets li>div{display:flex;justify-content:space-between;gap:16px}.santa-deck-presets b{color:#ffdf77;white-space:nowrap}.santa-deck-presets p{margin:8px 0 0;font-size:13px;line-height:1.8}
+
+.christmas-report {
+  margin-top: 24px;
+  min-width: 0;
+}
+.christmas-report__heading,
+.christmas-report__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.christmas-report__heading h3 {
+  margin: 0;
+}
+.christmas-report__heading p,
+.christmas-report__toolbar p,
+.christmas-report__hint {
+  color: #c0d0e7;
+  font-size: .9rem;
+}
+.christmas-report__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.christmas-report__filters button {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid #59708c;
+  border-radius: 12px;
+  background: #101d35;
+  color: #ebf3fd;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.christmas-report__filters button[aria-pressed="true"] {
+  border-color: #ffda70;
+  background: #283044;
+}
+.christmas-report__filters strong {
+  color: #ffda70;
+  font-size: 1.35rem;
+}
+.christmas-report__filters small {
+  margin-left: 4px;
+  font-size: .8rem;
+}
+.christmas-report__toolbar label {
+  width: min(100%, 310px);
+}
+.christmas-report__scroll {
+  overflow: auto;
+  max-height: 65vh;
+  border: 1px solid #59708c;
+  border-radius: 12px;
+}
+.christmas-report table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: .9rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.christmas-report :is(th, td) {
+  padding: 11px 10px;
+  border-bottom: 1px solid #37506c;
+}
+.christmas-report thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #1b2b46;
+}
+.christmas-report tr > :first-child {
+  position: sticky;
+  left: 0;
+  padding-inline: 14px;
+  text-align: left;
+  box-shadow: 1px 0 #37506c;
+}
+.christmas-report thead th:first-child {
+  z-index: 3;
+}
+.christmas-report tbody th {
+  z-index: 1;
+  background: #13203a;
+}
+.christmas-report tbody tr:nth-child(even) {
+  background: #13203a;
+}
+.christmas-report tbody th small {
+  display: block;
+  color: #c0d0e7;
+  font-weight: normal;
+}
+.christmas-report__complete {
+  color: #94ebbf;
+  font-weight: 800;
+}
+.christmas-report__pending {
+  color: #c0d0e7;
+}
