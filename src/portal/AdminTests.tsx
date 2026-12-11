@@ -79,6 +79,15 @@ export function AdminTests({ session }: { session: string }) {
     setQuestions(current => current.map(q => ({ ...q, required })));
     markDirty(); setMessage(`全${questions.length}問を${required ? '必須' : '任意回答'}に変更しました。`);
   };
+  const choiceQuestions = questions.filter(q => ['single', 'multi', 'dropdown'].includes(q.type));
+  const shuffledCount = choiceQuestions.filter(q => q.shuffleOptions).length;
+  const changeAllShuffle = (shuffleOptions: boolean) => {
+    if (busy || saving || !choiceQuestions.some(q => q.shuffleOptions !== shuffleOptions)) return;
+    const targets = new Set(choiceQuestions.map(q => q.questionId));
+    setQuestions(current => current.map(q => targets.has(q.questionId) ? { ...q, shuffleOptions } : q));
+    markDirty();
+    setMessage(`選択肢のある${choiceQuestions.length}問のシャッフルを${shuffleOptions ? '有効に' : '解除'}しました。`);
+  };
   const save = async (announce = true, published = test?.published) => {
     if (!test || busy || inFlight.current) return;
     const structuralIssue = questions.find((q) => questionIssue(q, false));
@@ -324,7 +333,14 @@ export function AdminTests({ session }: { session: string }) {
               <button type="button" className="button button--primary" disabled={locked || questions.length >= 100} onClick={() => addQuestion()}>＋ 問題を追加</button>
             </div>
             <TestRequiredControls total={questions.length} required={questions.filter(q => q.required).length} disabled={busy || saving} onChange={changeAllRequired} />
-            {locked && <p className="test-author-warning">受験記録のあるテストです。必須・任意は一括変更できます。問題文や配点を編集するには「テストを複製」を選んでください。</p>}
+            {choiceQuestions.length > 0 && <div className="test-required-controls" role="group" aria-label="全問の選択肢シャッフル">
+              <div><strong>選択肢のシャッフル</strong><span aria-live="polite">有効 {shuffledCount}問 ／ 対象{choiceQuestions.length}問</span></div>
+              <div className="test-required-actions">
+                <button type="button" className="test-author-link" disabled={busy || saving || shuffledCount === choiceQuestions.length} onClick={() => changeAllShuffle(true)}>一括でシャッフルを有効</button>
+                <button type="button" className="test-author-link" disabled={busy || saving || shuffledCount === 0} onClick={() => changeAllShuffle(false)}>一括でシャッフルを解除</button>
+              </div>
+            </div>}
+            {locked && <p className="test-author-warning">受験記録のあるテストです。必須・任意と選択肢のシャッフルは一括変更できます。問題文や配点を編集するには「テストを複製」を選んでください。</p>}
             {!question ? <div className="test-editor-empty">
               <h3>セクションの設定</h3>
               <label>セクション名<input maxLength={120} value={activeSection.title} onChange={(event) => updateSection({ title: event.target.value })} /></label>

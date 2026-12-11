@@ -1,1 +1,68 @@
-.battle-history{margin-block:28px;text-align:left}.battle-history>p{font-size:13px;color:#b7c9e6}.battle-history__rounds{list-style:none;padding:0;margin:18px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.battle-history__round{border:1px solid #506286;border-radius:16px;padding:16px;background:#101c36}.battle-history__round>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.battle-history__round>header>strong{color:#ffda57}.battle-history__round.is-win>header>b{color:#ffe17c}.battle-history__round.is-loss>header>b{color:#b9d9ff}.battle-history__round.is-draw>header>b{color:#d3d9e7}.battle-history__sides{display:grid;grid-template-columns:1fr 1fr;gap:14px}.battle-history__sides>div{display:flex;flex-direction:column;min-width:0;gap:5px}.battle-history__sides>div+div{border-left:1px solid #ffffff22;padding-left:14px}.battle-history__sides small{color:#b7c9e6;font-size:12px}.battle-history__card{min-height:2.6em;line-height:1.3;overflow-wrap:anywhere}.battle-history__sides span{font-size:12px;color:#c4d1e8}.battle-history__sides p{margin:3px 0;font-size:13px}.battle-history__sides p b{font-size:20px;color:#ffdb65}.battle-history__heal{color:#72e5b5}.battle-history__round.is-unplayed{opacity:.6;align-self:start}.battle-history__round.is-unplayed>header{margin:0}@media(max-width:650px){.battle-history__round{padding:14px}}
+.battle-history { margin-block: 32px; text-align: left; }
+.battle-history__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.battle-history__heading h2, .battle-history__score { margin: 0; }
+.battle-history__score {
+  display: flex;
+  gap: 12px;
+  padding: 7px 12px;
+  border: 1px solid #526484;
+  border-radius: 10px;
+  background: #111c35;
+  color: #d7e2f5;
+  font-size: .85rem;
+}
+.battle-history__score b { color: #ffe180; font-size: 1.05rem; }
+.battle-history__rounds { display: grid; gap: 10px; list-style: none; margin: 16px 0 0; padding: 0; }
+.battle-history__round {
+  --round-accent: #bac9e5;
+  --round-tint: #bac9e51c;
+  border: 1px solid #455575;
+  border-inline-start: 3px solid var(--round-accent);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0f1b35;
+}
+.battle-history__round.is-win { --round-accent: #ffda69; --round-tint: #ffda691a; }
+.battle-history__round.is-loss { --round-accent: #a8d4ff; --round-tint: #a8d4ff1a; }
+.battle-history__round > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--round-tint);
+}
+.battle-history__round > header strong { flex: none; font-size: .83rem; }
+.battle-history__outcome { color: var(--round-accent); font-size: .87rem; overflow-wrap: anywhere; text-align: right; }
+.battle-history__round.is-unplayed { --round-accent: #63718b; color: #aebed8; font-size: .8rem; }
+.battle-history__sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #42536f; }
+.battle-history__side { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: #142343; }
+.battle-history__side.is-winner { background: linear-gradient(125deg, var(--round-tint), transparent 80%), #142343; }
+.battle-history__play { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.battle-history__play img { display: block; flex: none; width: 43px; height: 57px; object-fit: contain; border-radius: 4px; }
+.battle-history__play strong, .battle-history__play small { display: block; overflow-wrap: anywhere; }
+.battle-history__play strong { font-size: .94rem; line-height: 1.3; }
+.battle-history__play small { color: #c3d2ec; font-size: .73rem; }
+.battle-history__type { display: inline-block; margin-top: 3px; color: #f7d989; font-size: .7rem; }
+.battle-history__type.is-scissors { color: #a8dcff; }
+.battle-history__type.is-paper { color: #9be4b3; }
+.battle-history__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; width: min(48%, 220px); margin: 0; text-align: center; }
+.battle-history__stats > div { padding: 4px 2px; background: #08132a66; }
+.battle-history__stats > div:first-child { border-radius: 7px 0 0 7px; }
+.battle-history__stats > div:last-child { border-radius: 0 7px 7px 0; background: #293c59; }
+.battle-history__stats dt { color: #c4d2e9; font-size: .68rem; }
+.battle-history__stats dd { margin: 2px 0 0; font-size: 1.04rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.battle-history__damage { color: #ffc2b5; }
+.battle-history__heal { color: #9be4b3; }
+@media (max-width: 900px) {
+  .battle-history__side { flex-direction: column; align-items: stretch; gap: 8px; }
+  .battle-history__stats { width: 100%; }
+}
+@media (max-width: 520px) {
+  .battle-history__side { padding: 8px; }
+  .battle-history__play { gap: 6px; }
+  .battle-history__play img { width: 31px; height: 41px; }
+  .battle-history__play strong { font-size: .77rem; }
+  .battle-history__stats dt { font-size: .62rem; overflow-wrap: anywhere; }
+  .battle-history__stats dd { font-size: .88rem; }
+}

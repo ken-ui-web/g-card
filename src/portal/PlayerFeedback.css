@@ -1,0 +1,16 @@
+.player-feedback { margin: 16px 0; padding: 16px 20px; }
+.player-feedback form { max-width: 680px; margin-top: 14px; }
+.player-feedback h2 { margin: 0; font-size: 1.15rem; }
+.player-feedback label { display: grid; gap: 6px; }
+.player-feedback .button-row { margin-top: 12px; align-items: center; }
+.player-feedback-admin__heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.player-feedback-admin__heading h2 { margin: 0; }
+.player-feedback-admin__inbox { display: grid; gap: 10px; list-style: none; padding: 0; }
+.player-feedback-admin__inbox li { border: 1px solid #536484; border-radius: 12px; background: #111d35; padding: 12px 15px; }
+.player-feedback-admin__inbox header { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.player-feedback-admin__inbox time { color: #c2d2ea; font-size: .8rem; }
+.player-feedback-admin__inbox p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.player-feedback-admin__table { overflow-x: auto; }
+.player-feedback-admin table { width: 100%; border-collapse: collapse; text-align: left; }
+.player-feedback-admin :is(td, th) { border-bottom: 1px solid #455575; padding: 8px 10px; }
+.player-feedback-admin td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }

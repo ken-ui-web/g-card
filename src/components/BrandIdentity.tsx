@@ -2,8 +2,8 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 // Add student-facing changes to this day's list; admin-only changes do not affect it.
 const studentRelease = {
   version: '2.0',
-  date: '12/8',
-  changes: ['対戦のラウンド結果を、試合終了後に縦一覧で確認できるようにしました。'],
+  date: '12/11',
+  changes: ['対戦後にカード画像付きで各ラウンドを振り返れます。開催中はCPU対戦にサンタが登場し、限定パックをショップの先頭に表示します。'],
 } as const;
 
 function BrandContent() {

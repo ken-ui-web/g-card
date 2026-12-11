@@ -141,14 +141,15 @@ export async function callApi<T>(action: string, session: string | null, payload
   if (!gasUrl) throw new Error('サーバーの接続先が未設定です');
   const accessRecord = action === 'recordPeriodAccess';
   const towerFlag = action === 'getPublicTower';
-  const finishActivity = accessRecord || towerFlag ? () => {} : beginApiActivity(action);
+  const feedbackCheck = action === 'feedbackEligibility';
+  const finishActivity = accessRecord || towerFlag || feedbackCheck ? () => {} : beginApiActivity(action);
   try {
   const body = JSON.stringify({ action, session, requestId, payload });
   // A dashboard refresh is read-only and manually retryable. Do not keep the
   // user waiting through three slow copies of the same historical aggregation.
   const dashboard = action === 'adminDashboard';
   const accessCheck = action === 'getSchoolAccess';
-  const maxAttempts = dashboard || accessCheck || accessRecord || towerFlag ? 1 : 3;
+  const maxAttempts = dashboard || accessCheck || accessRecord || towerFlag || feedbackCheck ? 1 : 3;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), accessCheck || accessRecord || towerFlag ? 5000 : dashboard ? 20000 : 30000);

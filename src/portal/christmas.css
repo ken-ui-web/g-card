@@ -131,3 +131,40 @@
 .christmas-report__pending {
   color: #c0d0e7;
 }
+
+.level-picker .level-picker__santa {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(80px, 145px) minmax(0, 1fr);
+  min-height: 128px;
+  gap: 16px;
+  border-color: #d4a962;
+  background: radial-gradient(ellipse at 8% 75%, #883941 0%, #3e253c 40%, #182642 85%);
+}
+.level-picker .level-picker__santa[aria-pressed="true"] {
+  border-color: #ffdc75;
+  box-shadow: inset 0 0 0 1px #ffdc7555, 0 0 20px #eaa87333;
+}
+.level-picker .level-picker__santa img { height: 122px; width: 100%; }
+.level-picker .level-picker__santa small { color: #ffdb91; }
+.level-picker .level-picker__santa .level-picker__record { margin-top: 4px; font-size: .86rem; }
+
+.economy-pack.economy-pack--christmas {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(105px, 170px) minmax(0, 1fr) minmax(150px, 208px);
+  align-items: center;
+  gap: 18px clamp(16px, 4vw, 50px);
+  border-color: #e5bf76;
+  background: radial-gradient(ellipse at 12% 80%, #763442, #351f36 46%, #142441 87%);
+  box-shadow: inset 0 1px #ffe0a44d, 0 8px 24px #090e1ba6;
+}
+.economy-pack--christmas .economy-pack__image { max-height: 215px; object-fit: contain; margin: 0; filter: drop-shadow(0 5px 22px #ffcf7a58); }
+.economy-pack--christmas h2 { margin: 8px 0; color: #fff3d9; font-size: clamp(1.25rem, 3vw, 2rem); }
+.economy-pack__season { display: inline-block; color: #ffdd9e; font-size: .8rem; font-weight: 800; }
+.economy-pack--christmas .christmas-pack-progress { color: #ffe1a3; font-weight: 700; }
+@media (max-width: 680px) {
+  .economy-pack.economy-pack--christmas { grid-template-columns: minmax(65px, 27%) minmax(0, 1fr); padding: 15px; gap: 10px; }
+  .economy-pack--christmas .economy-pack__actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .economy-pack--christmas .economy-pack__actions .button { margin-top: 0; font-size: clamp(.72rem, 3.1vw, 1rem); }
+  .economy-pack--christmas p { font-size: .84rem; margin: 7px 0; }
+}

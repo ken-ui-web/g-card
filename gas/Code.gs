@@ -286,6 +286,9 @@ function gcDispatch_(request) {
     case 'verifyGuestInvite': return gcVerifyGuestInvite_(request.payload || {});
     case 'adminGetChristmas': return gcAdminChristmas_(request.session);
     case 'adminChristmasProgress': return gcAdminChristmasProgress_(request.session);
+    case 'feedbackEligibility': return gcFeedbackEligibility_(request.session);
+    case 'sendFeedback': return gcSendFeedback_(request.session, request.payload || {}, request.requestId);
+    case 'adminFeedback': return gcAdminFeedback_(request.session);
     case 'adminSaveChristmas': return gcAdminSaveChristmas_(request.session, request.payload || {});
     case 'getChristmas': return gcGetChristmas_(request.session, false);
     case 'previewChristmas': return gcGetChristmas_(request.session, true);
@@ -341,7 +344,7 @@ function gcDispatch_(request) {
 
 // Global school-time authorization lives in Script Properties. Public checks do
 // not read Sheets, acquire a lock or reveal roster data.
-const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','verifyGuestInvite','equipFrame','getTower','changeTower'];
+const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','verifyGuestInvite','equipFrame','getTower','changeTower','sendFeedback'];
 function gcSchoolWindow_(time) {
   const japan = new Date(time + 9 * 3600000), day = japan.getUTCDay();
   const minute = japan.getUTCHours() * 60 + japan.getUTCMinutes();

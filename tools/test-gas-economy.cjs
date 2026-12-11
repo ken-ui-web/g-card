@@ -54,7 +54,10 @@ const context = vm.createContext({
   Date, Math, JSON, Number, String, Array, Object, Set, Utilities,
   SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush: () => {} },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => properties.get(key), setProperty: (key, value) => properties.set(key, value) }) },
-  LockService: { getScriptLock: () => ({ tryLock: () => { lockCalls++; return true; }, releaseLock: () => {} }) },
+  LockService: {
+    getScriptLock: () => ({ tryLock: () => { lockCalls++; return true; }, releaseLock: () => {} }),
+    getUserLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+  },
   CacheService: { getScriptCache: () => ({ get: (key) => cache.get(key), put: (key, value) => cache.set(key, value), remove: (key) => cache.delete(key) }) },
 });
 vm.runInContext(fs.readFileSync('gas/Code.gs', 'utf8'), context);
@@ -63,6 +66,7 @@ vm.runInContext(fs.readFileSync('gas/Christmas.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/Tower.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineEngine.gs', 'utf8'), context);
 vm.runInContext(fs.readFileSync('gas/OnlineSettlement.gs', 'utf8'), context);
+vm.runInContext(fs.readFileSync('gas/Feedback.gs', 'utf8'), context);
 const call = (name, ...args) => { context.gcBeginRequest_(); return vm.runInContext(name, context)(...args); };
 call('setup');
 // General economy regressions run during a teacher-authorized window, regardless
@@ -334,6 +338,12 @@ for (const required of [false, true]) {
   if (required) assert.throws(validate, error => error.code === 'BAD_ANSWER', '必須なら未回答を送信できない');
   else assert.equal(validate().score, 0, '任意なら未回答を許容し、未回答の得点は0点');
 }
+for (const shuffleOptions of [true, false]) {
+  const edit = call('gcAdminGetTest_', token, { testId });
+  call('gcAdminSaveTest_', token, { test: edit.test, questions: edit.questions.map(q => q.type === 'single' ? { ...q, shuffleOptions } : q) });
+  assert.equal(call('gcAdminGetTest_', token, { testId }).questions.find(q => q.type === 'single').shuffleOptions, shuffleOptions);
+  assert.equal(JSON.stringify(sheets.get('TestResponses').rows), oldTestResponses, '選択肢の並びを変更しても過去の得点を保持する');
+}
 const externalRoster = book.insertSheet('名簿');
 const externalTopics = book.insertSheet('題材');
 const externalLessons = book.insertSheet('授業');
@@ -578,6 +588,30 @@ tower = call('gcTowerChange_', studentToken, { command: { kind: 'start', deck: 1
 assert.equal(tower.run.battle.player[0].trainLevel, 4);
 assert.throws(() => call('gcTowerChange_', studentToken, { command: { kind: 'finish', battleId: tower.run.battle.id, device, rounds: [] }, revision: tower.revision }, id()), /最後のラウンド/);
 call('gcAdminTower_', token, { published: false });
+
+{
+  const roster = Array.from({ length: 32 }, (_, i) => ['student'+i+'@school.test', '', '2A', i+1, '生徒'+i]);
+  const log = roster.flatMap(row => [[row[0], 10, 'login_bonus', '2026-12-11'], [row[0], 10, 'login_bonus', '2026-12-11']]);
+  log.push([roster[0][0], 10, 'login_bonus', '2026-11-12'], [roster[0][0], 10, 'login_bonus', '2026-11-11']);
+  log.push([roster[1][0], 10, 'battle', '2026-12-10']);
+  const ranking = call('gcFeedbackRank_', '2026-12-11', roster, [roster[2][0]], log);
+  assert.equal(ranking.start, '2026-11-12');
+  assert.equal(ranking.ranked.length, 30);
+  assert.equal(ranking.ranked[0].days, 2);
+  assert.equal(ranking.ranked[1].days, 1);
+  assert.ok(!ranking.ranked.some(item => item.email === roster[2][0]));
+  assert.throws(() => call('gcAdminFeedback_', studentToken), /管理者のみ/);
+  const eligibility = call('gcFeedbackEligibility_', studentToken);
+  assert.equal(eligibility.eligible, true);
+  assert.deepEqual(Object.keys(eligibility), ['eligible']);
+  const feedbackId = id();
+  assert.throws(() => call('gcSendFeedback_', token, { message: '対象外' }, id()), /送信できません/);
+  for (const _ of [0,1]) assert.equal(call('gcSendFeedback_', studentToken, { message: 'カードの説明が見やすかった！' }, feedbackId).sent, true);
+  const received = call('gcAdminFeedback_', token);
+  assert.equal(received.messages.length, 1);
+  assert.equal(received.messages[0].message, 'カードの説明が見やすかった！');
+  assert.ok(!JSON.stringify(received).includes(student));
+}
 assert.equal(call('gcTowerGet_', studentToken, false).published, false);
 assert.equal(call('gcTowerGet_', studentToken, false).save.run.battle.id, tower.run.battle.id);
 call('gcAdminTower_', token, { published: true });

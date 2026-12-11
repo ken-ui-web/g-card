@@ -254,6 +254,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
   };
 
   const feedbackOverlay = feedback && <EconomyFeedbackOverlay feedback={feedback} onClose={() => setFeedback(null)} />;
+  const shopPacks = page === 'shop' ? [...data.packs].sort((a, b) => Number(b.eventId === 'christmas-2026') - Number(a.eventId === 'christmas-2026')) : [];
 
   if (page === 'shop') return <>
     {feedbackOverlay}
@@ -277,15 +278,23 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
           <button className="button button--primary" type="button" disabled={busy || data.profile.gPoint < (card.shopPrice ?? Infinity)} onClick={() => { void transact('buyCard', { cardId: card.cardId }, () => `${card.name}を購入しました。`, { working: `${card.name}を購入中…`, done: () => ({ title: '購入完了！', detail: `${card.name}を手に入れました。デッキ・図鑑で確認できます。`, image: cardImage(card) }) }); }}>購入する</button>
         </CardTile>)}</div>
       </div> : <div id="shop-pack-panel" role="tabpanel">
-        <div className="economy-grid economy-pack-grid">{data.packs.map((pack) => <article className="economy-pack panel" key={pack.packId}>
-          <img className="economy-pack__image" src={packArtUrl(packArtKey(pack))} alt="" />
-          <h2>{pack.name}</h2><p>{pack.cardsPerPack}枚入り · {pack.price}G</p>
-          <p>今日の購入：{data.daily.packsBought} / {data.economy.packDailyLimit} パック</p>
-          {pack.eventId === 'christmas-2026' && <p className="christmas-pack-progress">{(data.christmasPurchases ?? 0) >= 3 ? 'サンタアッパー確定特典は受け取り済み' : `累計 ${data.christmasPurchases ?? 0}／3パック · あと${3-(data.christmasPurchases ?? 0)}パックでサンタアッパー確定！`}</p>}
-          {pack.pityCount > 0 && <p>SR以上確定まであと{Math.max(0, pack.pityCount - data.profile.pityCounter)}パック</p>}
-          <button className="button button--ghost" type="button" onClick={() => setPreviewPack(pack)}>収録カード</button>
-          <button className="button button--primary" type="button" disabled={busy || data.profile.gPoint < pack.price || data.daily.packsBought >= data.economy.packDailyLimit} onClick={() => setPendingPack(pack)}>パックを開ける</button>
-        </article>)}</div>
+        <div className="economy-grid economy-pack-grid">{shopPacks.map((pack) => {
+          const christmas = pack.eventId === 'christmas-2026';
+          return <article className={`economy-pack panel${christmas ? ' economy-pack--christmas' : ''}`} key={pack.packId}>
+            <img className="economy-pack__image" src={packArtUrl(packArtKey(pack))} alt="" decoding="async" />
+            <div>
+              {christmas && <span className="economy-pack__season">イベント期間限定</span>}
+              <h2>{pack.name}</h2><p>{pack.cardsPerPack}枚入り · {pack.price}G</p>
+              <p>今日の購入：{data.daily.packsBought} / {data.economy.packDailyLimit} パック</p>
+              {christmas && <p className="christmas-pack-progress">{(data.christmasPurchases ?? 0) >= 3 ? 'サンタアッパー確定特典は受け取り済み' : `累計 ${data.christmasPurchases ?? 0}／3パック · あと${3-(data.christmasPurchases ?? 0)}パックでサンタアッパー確定！`}</p>}
+              {pack.pityCount > 0 && <p>SR以上確定まであと{Math.max(0, pack.pityCount - data.profile.pityCounter)}パック</p>}
+            </div>
+            <div className="economy-pack__actions">
+              <button className="button button--ghost" type="button" onClick={() => setPreviewPack(pack)}>収録カード</button>
+              <button className="button button--primary" type="button" disabled={busy || data.profile.gPoint < pack.price || data.daily.packsBought >= data.economy.packDailyLimit} onClick={() => setPendingPack(pack)}>パックを開ける</button>
+            </div>
+          </article>;
+        })}</div>
       </div>}
       {message && <p className="economy-message" role="status">{message}</p>}
       <a className="button button--ghost" href="#/home">ホームへ戻る</a>

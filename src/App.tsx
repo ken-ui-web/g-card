@@ -36,6 +36,7 @@ const RankingPage = lazy(() => import('./online/RankingPage').then((module) => (
 const TowerPage = lazy(() => import('./portal/TowerPage').then((module) => ({ default: module.TowerPage })));
 const battleBackgroundStyle = { '--battle-bg': `url("${import.meta.env.BASE_URL}images/bg/battle.webp")` } as CSSProperties;
 const cpuArtUrl = (level: CpuLevel) => `${import.meta.env.BASE_URL}images/cpu/lv${level}.webp?v=${import.meta.env.VITE_BUILD_VERSION || 'dev'}`;
+const santaArtUrl = `${import.meta.env.BASE_URL}images/cpu/santa.webp`;
 
 type Screen = 'menu' | 'deck' | 'battle' | 'result';
 type BattleUi = 'handoff' | 'select' | 'thinking' | 'round-intro' | 'reveal' | 'target' | 'target-thinking' | 'target-error';
@@ -127,8 +128,12 @@ function TuningPage({ settings, onChange }: { settings: TuningSettings; onChange
 
 function App() {
   const [hash, setHash] = useState(window.location.hash);
-  const santa = hash.startsWith('#/battle?') && new URLSearchParams(hash.split('?')[1]).get('santa') === '1';
-  const santaPreview = santa && new URLSearchParams(hash.split('?')[1]).get('preview') === '1';
+  const battleRoute = hash === '#/battle' || hash.startsWith('#/battle?');
+  const battleParams = new URLSearchParams(hash.split('?')[1]);
+  const santaRoute = battleRoute && battleParams.get('santa') === '1';
+  const santaPreview = santaRoute && battleParams.get('preview') === '1';
+  const [santa, setSanta] = useState(santaRoute);
+  const [guestOrPreviewEvent, setGuestOrPreviewEvent] = useState<BootstrapData['christmas']>();
   const [settings, setSettings] = useState<TuningSettings>(loadSettings);
   const [screen, setScreen] = useState<Screen>('menu');
   const [mode, setMode] = useState<BattleMode>('cpu');
@@ -140,6 +145,8 @@ function App() {
   const [deckType, setDeckType] = useState<CardType | 'all'>('all');
   const [deckMode, setDeckMode] = useState<'sample' | 'owned'>('owned');
   const [account, setAccount] = useState<BootstrapData | null>(null);
+  const santaEvent = santaPreview || isGuest(savedSession()) ? guestOrPreviewEvent : account?.christmas;
+  const santaAvailable = christmasActive(santaEvent);
   const [liveBattleConfig, setLiveBattleConfig] = useState<BattleDeckConfig[] | null>(null);
   const [battleConfigError, setBattleConfigError] = useState('');
   const [cpuRecent, setCpuRecent] = useState<CpuRecent>(emptyCpuRecent);
@@ -175,7 +182,22 @@ function App() {
     return () => window.removeEventListener('hashchange', update);
   }, []);
   useEffect(() => { saveSettings(settings); }, [settings]);
-  useEffect(() => { setScreen('menu'); setBattle(null); if (santa) { setMode('cpu');setDeckMode('owned'); } },[santa,santaPreview]);
+  useEffect(() => {
+    if (!battleRoute) return;
+    setScreen('menu'); setBattle(null); setSanta(santaRoute); setDeckError('');
+    if (santaRoute) { setMode('cpu'); setDeckMode('owned'); }
+  }, [hash, battleRoute, santaRoute]);
+  useEffect(() => {
+    const session = savedSession();
+    setGuestOrPreviewEvent(undefined);
+    if (!battleRoute || !session || !santaPreview && !isGuest(session)) return;
+    let cancelled = false;
+    void callApi<{ event: BootstrapData['christmas'] }>(santaPreview ? 'previewChristmas' : 'getPublicChristmas', santaPreview ? session : null)
+      .then(({ event }) => {
+        if (!cancelled) setGuestOrPreviewEvent(isGuest(session) ? setGuestChristmas(event ?? null, session) : event ?? null);
+      }).catch((error: Error) => { if (!cancelled && santaRoute) setDeckError(error.message); });
+    return () => { cancelled = true; };
+  }, [battleRoute, santaPreview, santaRoute, configReload]);
   useEffect(() => {
     const session = savedSession();
     if (hash !== '#/battle' && !hash.startsWith('#/battle?')) return;
@@ -190,10 +212,6 @@ function App() {
     let cancelled = false;
     const applyAccount = (data: BootstrapData) => {
       setAccount(data);
-      if (santa) {
-        setMode('cpu'); setDeckMode('owned');
-        if (santaPreview || isGuest(session)) callApi<{ event: BootstrapData['christmas'] }>(santaPreview ? 'previewChristmas' : 'getPublicChristmas', isGuest(session) ? null : session).then((result) => { if (!cancelled) setAccount({ ...data, christmas: isGuest(session) ? setGuestChristmas(result.event ?? null, session) : result.event }); }).catch((failure:Error) => setDeckError(failure.message));
-      }
       const playable = data.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId));
       if (!data.economy?.enabled || playable.length < 4) setDeckMode('sample');
       const valid = data.lastDeck.filter((id) => playable.some((card) => card.ownedId === id));
@@ -277,7 +295,7 @@ function App() {
     const battleConfig = liveBattleConfig;
     if (!account || !battleConfig) { setDeckError('対戦設定を確認中です。読み込みが終わってから始めてください。'); return; }
     const usingOwned = mode === 'cpu' && (santa || deckMode === 'owned');
-    const event = account.christmas;
+    const event = santaEvent;
     if (santa && (!christmasActive(event) || mode !== 'cpu')) { setDeckError('サンタ対戦は開催期間中のみ利用できます。'); return; }
     if (usingOwned ? ownedSelection.length !== 4 : selectedDeckIds.length !== 4) return;
     const selectedIds = usingOwned ? ownedSelection.map((id) => account?.ownedCards.find((card) => card.ownedId === id)?.cardId || '') : selectedDeckIds;
@@ -475,6 +493,7 @@ function App() {
   const battleConfig = liveBattleConfig;
   const samplePool = battleConfig?.find((deck) => deck.deckId === 'sample')?.cardIds ?? [];
   const sampleCards = availableCards.filter((card) => samplePool.includes(card.cardId));
+  const santaDeckReady = Boolean(account?.economy?.enabled && account.ownedCards.length >= 4);
   const usingOwnedDeck = mode === 'cpu' && (santa || deckMode === 'owned');
   const activeSlots = usingOwnedDeck ? ownedSlots : sampleSlots;
   const activeSelection = usingOwnedDeck ? ownedSelection : selectedDeckIds;
@@ -498,25 +517,28 @@ function App() {
       </header>
 
       {screen === 'menu' && <>
-        <SsrGuide />{santa && <section className="christmas-santa panel"><img src={`${import.meta.env.BASE_URL}images/cpu/santa.webp`} alt="サンタクロース" /><div><h2>サンタクロースに挑戦</h2><p>自分のデッキで、最上位のサンタCPUに挑戦します。</p><a href="#/christmas">イベントに戻る</a></div></section>}
+        <SsrGuide />{santaPreview && <section className="christmas-santa panel"><img src={santaArtUrl} alt="サンタクロース" /><div><h2>サンタクロースに挑戦</h2><p>先生用プレビュー</p><a href="#/christmas?preview=1">イベントに戻る</a></div></section>}
         <section className="hero">
           <div className="hero__copy"><p className="eyebrow">対戦のルール</p><h1>4枚で対戦。<br /><em>ライフで決着。</em></h1><p>1枚ずつカードを出し、グーはチョキ、チョキはパー、パーはグーに勝ちます。勝ったカードの効果が発動。相手のライフを0にするか、4ラウンド後にライフが多い方の勝ちです。</p></div>
           <div className="hero__cards">{availableCards.filter((card) => samplePool.includes(card.cardId) && selectedDeckIds.includes(card.cardId)).sort(compareCards).map((card) => <Card key={card.cardId} card={card} damage={configuredDamage(card, settings)} />)}</div>
         </section>
         <section className="panel mode-panel"><div className="section-heading"><span>01</span><div><h2>対戦モードを選ぶ</h2><p>CPU対戦はログイン中、勝利報酬を受け取れます。ゲストの記録はこの端末に保存されます。</p></div></div>
-          <div className="mode-grid" hidden={santa}>
+          {!santaPreview && <div className="mode-grid">
             <button type="button" className={`mode-option ${mode === 'cpu' ? 'is-active' : ''}`} onClick={() => setMode('cpu')} aria-pressed={mode === 'cpu'}><span className="mode-option__icon">⚙</span><strong>CPUと対戦</strong><small>レベルを選んで1人でプレイ</small></button>
-            <button type="button" className={`mode-option ${mode === 'local' ? 'is-active' : ''}`} onClick={() => setMode('local')} aria-pressed={mode === 'local'}><span className="mode-option__icon">↔</span><strong>この端末で対戦</strong><small>交代で端末を渡して2人でプレイ</small></button>
-          </div>
-          {mode === 'cpu' && !santa ? <div className="level-picker"><strong>CPUのレベル</strong><div>{([1, 2, 3] as CpuLevel[]).map((value) => {
+            <button type="button" className={`mode-option ${mode === 'local' ? 'is-active' : ''}`} onClick={() => { setMode('local'); setSanta(false); }} aria-pressed={mode === 'local'}><span className="mode-option__icon">↔</span><strong>この端末で対戦</strong><small>交代で端末を渡して2人でプレイ</small></button>
+          </div>}
+          {mode === 'cpu' && !santaPreview ? <div className="level-picker"><strong>CPUの対戦相手</strong><div>{([1, 2, 3] as CpuLevel[]).map((value) => {
             const matches = cpuRecent[value];
             const stats = cpuStats(matches);
-            return <button type="button" key={value} aria-pressed={level === value} onClick={() => { playSfx('select'); setLevel(value); }}><img src={cpuArtUrl(value)} alt="" /><span className="level-picker__details"><strong>Lv{value}</strong><small>{value === 1 ? 'ランダム' : value === 2 ? '種類を読む' : '先を読む'}</small><span className="level-picker__record"><span>直近10試合</span>{cpuRecentLoading ? <span>読み込み中…</span> : cpuRecentError ? <span>記録を確認できません</span> : <><b>{stats.wins}勝 {stats.losses}敗 {stats.draws}分</b><b>勝率 {stats.rate === null ? '—' : `${stats.rate}%`}</b></>}</span></span></button>;
-          })}</div></div> : santa ? null : <div className="name-grid"><label>プレイヤー1の名前<input value={localNames[0]} maxLength={16} placeholder="プレイヤー1" onChange={(event) => setLocalNames([event.target.value, localNames[1]])} /></label><label>プレイヤー2の名前<input value={localNames[1]} maxLength={16} placeholder="プレイヤー2" onChange={(event) => setLocalNames([localNames[0], event.target.value])} /></label></div>}
+            return <button type="button" key={value} aria-pressed={!santa && level === value} onClick={() => { playSfx('select'); setSanta(false); setLevel(value); setDeckError(''); }}><img src={cpuArtUrl(value)} alt="" /><span className="level-picker__details"><strong>Lv{value}</strong><small>{value === 1 ? 'ランダム' : value === 2 ? '種類を読む' : '先を読む'}</small><span className="level-picker__record"><span>直近10試合</span>{cpuRecentLoading ? <span>読み込み中…</span> : cpuRecentError ? <span>記録を確認できません</span> : <><b>{stats.wins}勝 {stats.losses}敗 {stats.draws}分</b><b>勝率 {stats.rate === null ? '—' : `${stats.rate}%`}</b></>}</span></span></button>;
+          })}{santaAvailable && <button type="button" className="level-picker__santa" aria-pressed={santa} onClick={() => { playSfx('select'); setSanta(true); setDeckError(''); }}>
+            <img src={santaArtUrl} alt="" /><span className="level-picker__details"><small>クリスマス限定</small><strong>サンタクロース</strong><span className="level-picker__record">最大ライフ {santaEvent?.cpuLife}</span></span>
+          </button>}</div></div> : santaPreview ? null : <div className="name-grid"><label>プレイヤー1の名前<input value={localNames[0]} maxLength={16} placeholder="プレイヤー1" onChange={(event) => setLocalNames([event.target.value, localNames[1]])} /></label><label>プレイヤー2の名前<input value={localNames[1]} maxLength={16} placeholder="プレイヤー2" onChange={(event) => setLocalNames([localNames[0], event.target.value])} /></label></div>}
           {mode === 'cpu' && !santa && <div className="deck-mode-picker"><strong>使うカードセット</strong><button type="button" aria-pressed={deckMode === 'sample'} onClick={() => setDeckMode('sample')}>サンプルカード</button><button type="button" aria-pressed={deckMode === 'owned'} disabled={!account?.economy?.enabled || account.ownedCards.length < 4} onClick={() => setDeckMode('owned')}>自分のカード</button>{!account?.economy?.enabled && <small>自分のカードはログイン後に選べます。</small>}</div>}
           {battleConfigError && <p className="portal-error" role="alert">{battleConfigError} <button type="button" className="button button--ghost" onClick={() => { setLiveBattleConfig(null); setConfigReload((current) => current + 1); }}>再読み込み</button></p>}
           {!activeSession && <p>対戦するには、ホームで学校アカウントまたはゲストとしてログインしてください。</p>}
-          <div className="button-row">{!activeSession ? <a className="button button--primary" href="#/home">ホームでログイン</a> : <button type="button" className="button button--primary" disabled={!account || !battleConfig} onClick={() => setScreen('deck')}>{!account || !battleConfig ? <><span className="loading-state__spinner loading-state__spinner--small" aria-hidden="true" />対戦設定を読み込み中…</> : <>カードセットを見る <span aria-hidden="true">→</span></>}</button>}</div>
+          {santa && activeSession && <p>{deckError || (santaAvailable ? santaDeckReady ? 'サンタ戦には自分のカードを使います。' : 'サンタ戦には所持カードが4枚必要です。' : 'サンタ戦はイベント開催期間中に選べます。')}</p>}
+          <div className="button-row">{!activeSession ? <a className="button button--primary" href="#/home">ホームでログイン</a> : <button type="button" className="button button--primary" disabled={!account || !battleConfig || santa && (!santaAvailable || !santaDeckReady)} onClick={() => setScreen('deck')}>{!account || !battleConfig ? <><span className="loading-state__spinner loading-state__spinner--small" aria-hidden="true" />対戦設定を読み込み中…</> : <>カードセットを見る <span aria-hidden="true">→</span></>}</button>}</div>
         </section>
       </>}
 
@@ -563,7 +585,7 @@ function App() {
       </section>}
 
       {screen === 'battle' && battle && <section className="battle-page">
-        <div className="battle-heading"><div><p className="eyebrow">BATTLE ARENA</p><h1>ラウンド {battle.round} <span>/ 4</span></h1></div><span className="round-pill">{mode === 'cpu' ? `CPU Lv${level}` : 'この端末で対戦'}</span></div>
+        <div className="battle-heading"><div><p className="eyebrow">BATTLE ARENA</p><h1>ラウンド {battle.round} <span>/ 4</span></h1></div><span className="round-pill">{santa ? 'サンタCPU' : mode === 'cpu' ? `CPU Lv${level}` : 'この端末で対戦'}</span></div>
         {ui !== 'round-intro' && ui !== 'reveal' && <div className="life-grid"><LifeBar name={names[0]} life={battle.players[0].life} maxLife={battle.players[0].maxLife} side="self" /><LifeBar name={names[1]} life={battle.players[1].life} maxLife={battle.players[1].maxLife} side="other" /></div>}
 
         {ui === 'handoff' && <div className="handoff panel"><span className="handoff__icon">↔</span><p className="eyebrow">PASS THE DEVICE</p><h2>{names[turn]}の番です</h2><p>ほかのプレイヤーは画面を見ないでください。準備ができたらカードを選びます。</p><button type="button" className="button button--primary" onClick={() => setUi('select')}>準備できた</button></div>}
@@ -572,7 +594,7 @@ function App() {
           <BackRow cards={opponent.hand} title={`${names[turn === 0 ? 1 : 0]}のカード`} viewer={turn} encrypted={opponent.encrypted} />
           <div className="board-divider"><span>VS</span></div>
           <div className="hand-block"><div className="hand-block__heading"><h3>{names[turn]}のカード</h3><span>残り {current.hand.length} 枚</span></div>
-            {ui === 'thinking' ? <div className="thinking"><img className="thinking__cpu" src={santa ? `${import.meta.env.BASE_URL}images/cpu/santa.webp` : cpuArtUrl(level)} alt="" /><h2>CPUが考え中…</h2><p>相手が選んだカードの中身は見ていません。</p></div> : current.hand.length === 1 && !current.blind ? <div className="final-open"><Card frameId={current.hand[0].frameId} card={battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel)} trainLevel={current.hand[0].trainLevel} damage={shownDamage(battle, turn, current.hand[0])} width={190} /><div><p className="eyebrow">FINAL ROUND</p><h2>最後の1枚</h2><p>{cardText(battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel), settings)}。このカードを自動で選びます。公開の準備ができたら押してください。</p><button type="button" className="button button--primary" onClick={() => selectCard(current.hand[0].instanceId)}>オープン！</button></div></div> : <div className="select-grid">{current.hand.map((instance) => { const card = battleCardDefinition(instance.cardId, instance.trainLevel); const damage = shownDamage(battle, turn, instance); const forced = requiredPick(battle, turn); return <button type="button" className="select-card" key={instance.instanceId} disabled={!!forced && forced !== instance.instanceId} onClick={() => selectCard(instance.instanceId)}><Card frameId={instance.frameId} card={card} side={current.blind ? 'back' : 'front'} backType={current.blind ? 'unknown' : undefined} damage={current.blind ? null : damage} /><strong>{current.blind ? 'ランダムで選択' : card.name}</strong><span>{current.blind ? 'カードの中身は見えません' : `${typeLabels[instance.currentType]}${instance.currentType !== instance.originalType ? '（効果で変化）' : ''} · ${damage === null ? cardText(card, settings) : `最終ダメージ ${damage}`}`}</span><small>{forced === instance.instanceId ? 'このカードを出します' : 'このカードを出す'}</small></button>; })}</div>}
+            {ui === 'thinking' ? <div className="thinking"><img className="thinking__cpu" src={santa ? santaArtUrl : cpuArtUrl(level)} alt="" /><h2>CPUが考え中…</h2><p>相手が選んだカードの中身は見ていません。</p></div> : current.hand.length === 1 && !current.blind ? <div className="final-open"><Card frameId={current.hand[0].frameId} card={battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel)} trainLevel={current.hand[0].trainLevel} damage={shownDamage(battle, turn, current.hand[0])} width={190} /><div><p className="eyebrow">FINAL ROUND</p><h2>最後の1枚</h2><p>{cardText(battleCardDefinition(current.hand[0].cardId, current.hand[0].trainLevel), settings)}。このカードを自動で選びます。公開の準備ができたら押してください。</p><button type="button" className="button button--primary" onClick={() => selectCard(current.hand[0].instanceId)}>オープン！</button></div></div> : <div className="select-grid">{current.hand.map((instance) => { const card = battleCardDefinition(instance.cardId, instance.trainLevel); const damage = shownDamage(battle, turn, instance); const forced = requiredPick(battle, turn); return <button type="button" className="select-card" key={instance.instanceId} disabled={!!forced && forced !== instance.instanceId} onClick={() => selectCard(instance.instanceId)}><Card frameId={instance.frameId} card={card} side={current.blind ? 'back' : 'front'} backType={current.blind ? 'unknown' : undefined} damage={current.blind ? null : damage} /><strong>{current.blind ? 'ランダムで選択' : card.name}</strong><span>{current.blind ? 'カードの中身は見えません' : `${typeLabels[instance.currentType]}${instance.currentType !== instance.originalType ? '（効果で変化）' : ''} · ${damage === null ? cardText(card, settings) : `最終ダメージ ${damage}`}`}</span><small>{forced === instance.instanceId ? 'このカードを出します' : 'このカードを出す'}</small></button>; })}</div>}
           </div>
         </div>}
 
@@ -614,7 +636,7 @@ function App() {
         <div className="battle-footnote">CPU対戦はログイン中、結果画面でGポイントとミッションの進み具合を保存します。この端末での2人対戦に報酬はありません。</div>
       </section>}
 
-      {screen === 'result' && battle && <section className="result-page panel"><p className="eyebrow">BATTLE RESULT</p><h1>{battle.outcome === 'draw' ? '引き分け！' : `${names[battle.outcome!]}の勝ち！`}</h1><div className="result-life"><LifeBar name={names[0]} life={battle.players[0].life} maxLife={battle.players[0].maxLife} side="self" /><LifeBar name={names[1]} life={battle.players[1].life} maxLife={battle.players[1].maxLife} side="other" /></div>{mode === 'cpu' && account?.economy?.enabled && savedSession() ? <div className="result-note" role="status">{reward ? <>獲得したGポイント：{reward.awarded ?? 0}G。今日のCPU報酬：{reward.daily.cpuRewards} / {account?.economy?.cpuRewardDailyCap ?? 3}回。{reward.completedMissions?.map((item) => ` ミッション達成：${item.label} +${item.reward}G`).join('')}</> : rewardError ? <>報酬の保存に失敗しました：{rewardError} <button type="button" className="button button--ghost" onClick={() => { void reportResult(); }}>もう一度送る</button></> : '報酬を確認中…'}</div> : <p className="result-note">この対戦にGポイント報酬はありません。</p>}<BattleHistory rounds={battle.history.map(roundRecord)} names={names} /><div className="button-row"><button type="button" className="button button--ghost" onClick={() => setScreen('menu')}>対戦メニューへ</button><button type="button" className="button button--primary" disabled={starting} onClick={() => { void startGame(); }}>もう一度対戦</button></div></section>}
+      {screen === 'result' && battle && <section className="result-page panel"><p className="eyebrow">BATTLE RESULT</p><h1>{battle.outcome === 'draw' ? '引き分け！' : `${names[battle.outcome!]}の勝ち！`}</h1><div className="result-life"><LifeBar name={names[0]} life={battle.players[0].life} maxLife={battle.players[0].maxLife} side="self" /><LifeBar name={names[1]} life={battle.players[1].life} maxLife={battle.players[1].maxLife} side="other" /></div>{!santaPreview && mode === 'cpu' && account?.economy?.enabled && savedSession() ? <div className="result-note" role="status">{reward ? <>獲得したGポイント：{reward.awarded ?? 0}G。今日のCPU報酬：{reward.daily.cpuRewards} / {account?.economy?.cpuRewardDailyCap ?? 3}回。{reward.completedMissions?.map((item) => ` ミッション達成：${item.label} +${item.reward}G`).join('')}</> : rewardError ? <>報酬の保存に失敗しました：{rewardError} <button type="button" className="button button--ghost" onClick={() => { void reportResult(); }}>もう一度送る</button></> : '報酬を確認中…'}</div> : <p className="result-note">この対戦にGポイント報酬はありません。</p>}<BattleHistory rounds={battle.history.map(roundRecord)} names={names} /><div className="button-row"><button type="button" className="button button--ghost" onClick={() => setScreen('menu')}>対戦メニューへ</button><button type="button" className="button button--primary" disabled={starting} onClick={() => { void startGame(); }}>もう一度対戦</button></div></section>}
       <footer className="app-footer">Gカード · 対戦</footer>
     </main>
   );

@@ -1,4 +1,5 @@
 import { AdminSchoolAccess } from './AdminSchoolAccess';
+import { AdminFeedback } from './PlayerFeedback';
 import { PeriodAccessPanel } from './PeriodAccessPanel';
 import { useEffect, useRef, useState } from 'react';
 import { callApi } from './api';
@@ -9,7 +10,7 @@ import { AdminTests } from './AdminTests';
 import { LoadingState } from '../components/LoadingState';
 import { cachedDashboard, loadDashboard, type Dashboard, type DashboardDay } from './adminDashboard';
 
-type Tab = 'dashboard' | 'students' | 'tests' | 'economy' | 'exports' | 'events';
+type Tab = 'dashboard' | 'students' | 'tests' | 'economy' | 'exports' | 'events' | 'schoolAccess' | 'feedback';
 type Student = { email: string; role: string; className: string; number: string; name: string; gPoint: number; maxLife: number; ownedCount: number; rankingExcluded: boolean; playLimited: boolean };
 type Detail = { student: Student; ownedCards: { ownedId: string; cardId: string; name: string; trainLevel: number; source: string }[]; pointHistory: { delta: number; reason: string; note: string; balanceAfter: number; at: string }[] };
 type ExportPage = { headers: string[]; rows: unknown[][]; total: number; nextCursor: number | null };
@@ -167,10 +168,10 @@ export function AdminWorkspace({ session }: { session: string }) {
   const [pendingEvents, setPendingEvents] = useState(false);
   const tabs: { key: Tab; label: string }[] = [
     { key: 'dashboard', label: 'ダッシュボード' }, { key: 'students', label: '生徒管理' },
-    { key: 'tests', label: 'テスト' }, { key: 'economy', label: 'カード・ミッション' }, { key: 'events', label: 'イベント' }, { key: 'exports', label: 'CSV書き出し' },
+    { key: 'tests', label: 'テスト' }, { key: 'economy', label: 'カード・ミッション' }, { key: 'events', label: 'イベント' },
+    { key: 'schoolAccess', label: '利用制限' }, { key: 'feedback', label: '運営への意見' }, { key: 'exports', label: 'CSV書き出し' },
   ];
   return <><section className="panel admin-stage-nav"><p className="eyebrow">ADMIN</p><h1>管理者メニュー</h1><div className="admin-stage-tabs">{tabs.map((item) => <button key={item.key} type="button" className={tab === item.key ? 'is-active' : ''} aria-pressed={tab === item.key} onClick={() => { if (item.key !== tab && (tab === 'economy' && pendingEconomy || tab === 'events' && pendingEvents) && !window.confirm('保存していない設定変更があります。移動すると変更は消えます。続けますか？')) return; setTab(item.key); }}>{item.label}</button>)}</div></section>
-    <AdminSchoolAccess session={session} />
-    {tab === 'dashboard' ? <DashboardPanel session={session} /> : tab === 'students' ? <StudentPanel session={session} /> : tab === 'tests' ? <AdminTests session={session} /> : tab === 'economy' ? <AdminEconomy session={session} onDirtyChange={setPendingEconomy} /> : tab === 'events' ? <><AdminTower session={session} /><AdminChristmas session={session} onDirtyChange={setPendingEvents} /></> : <ExportPanel session={session} />}
+    {tab === 'dashboard' ? <DashboardPanel session={session} /> : tab === 'students' ? <StudentPanel session={session} /> : tab === 'tests' ? <AdminTests session={session} /> : tab === 'economy' ? <AdminEconomy session={session} onDirtyChange={setPendingEconomy} /> : tab === 'events' ? <><AdminTower session={session} /><AdminChristmas session={session} onDirtyChange={setPendingEvents} /></> : tab === 'schoolAccess' ? <AdminSchoolAccess session={session} /> : tab === 'feedback' ? <AdminFeedback key={session} session={session} /> : <ExportPanel session={session} />}
   </>;
 }
