@@ -14,8 +14,8 @@ function checkFeedbackAccess(session: string) {
 
 export function StudentFeedback({ session }: { session: string }) {
   const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [eligible, setEligible] = useState(false);
-  const [opened, setOpened] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -35,22 +35,29 @@ export function StudentFeedback({ session }: { session: string }) {
     try {
       await callApi('sendFeedback', session, { message: text }, request.current.id);
       request.current = null;
-      setMessage(''); setOpened(false); setStatus('先生に意見を送りました。');
+      setMessage(''); setStatus('先生に意見を送りました。');
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   };
   if (!eligible) return null;
-  return <section className="panel player-feedback">
-    <button type="button" className="button button--ghost" aria-expanded={opened} onClick={() => { setOpened(value => !value); setStatus(''); }}>運営への意見</button>
-    {opened && <form onSubmit={submit} aria-labelledby={titleId}>
-      <h2 id={titleId}>Gカードへの意見を送る</h2>
-      <p>先生に名前と意見が届きます。遊んで気づいたことや、改善してほしいことを教えてください。</p>
-      <label>意見<textarea value={message} onChange={event => setMessage(event.target.value)} required maxLength={1000} rows={4} disabled={busy} /></label>
-      <div className="button-row"><button type="submit" className="button button--primary" disabled={busy || !message.trim()}>{busy ? '送信中…' : '先生に送る'}</button><span>{message.length} / 1000文字</span></div>
-      {error && <p className="portal-error" role="alert">{error}</p>}
-    </form>}
-    {status && <p className="economy-message" role="status">{status}</p>}
-  </section>;
+  return <>
+    <button type="button" className="text-link player-feedback-trigger" aria-haspopup="dialog" onClick={() => { setStatus(''); setError(''); dialog.current?.showModal(); }}>運営への意見</button>
+    <dialog ref={dialog} className="panel player-feedback" aria-labelledby={titleId} onCancel={event => { if (busy) event.preventDefault(); }}>
+      <div className="player-feedback__heading">
+        <h2 id={titleId}>Gカードへの意見を送る</h2>
+        <button type="button" className="text-link" disabled={busy} onClick={() => dialog.current?.close()}>閉じる</button>
+      </div>
+      {status ? <p className="economy-message" role="status">{status}</p> : <form onSubmit={submit}>
+        <p>先生に名前と意見が届きます。遊んで気づいたことや、改善してほしいことを教えてください。</p>
+        <div className="player-feedback__field">
+          <label htmlFor={`${titleId}-message`}>意見</label>
+          <textarea id={`${titleId}-message`} value={message} onChange={event => setMessage(event.target.value)} required maxLength={1000} rows={4} disabled={busy} />
+        </div>
+        <div className="button-row"><button type="submit" className="button button--primary" disabled={busy || !message.trim()}>{busy ? '送信中…' : '先生に送る'}</button><span>{message.length} / 1000文字</span></div>
+        {error && <p className="portal-error" role="alert">{error}</p>}
+      </form>}
+    </dialog>
+  </>;
 }
 
 type FeedbackReport = {
