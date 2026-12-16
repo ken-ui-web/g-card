@@ -256,10 +256,10 @@ sheets.get('PointLog').coerceDates = true;
 sheets.get('DailyCounters').coerceDates = true;
 sheets.get('MissionProgress').coerceDates = true;
 const returningToken = call('gcSignSession_', returning, 'student', call('gcSettings_'));
-const beforeBootstrapLocks = lockCalls;
 call('gcBootstrap_', returningToken);
+const beforeSecondBootstrapLocks = lockCalls;
 call('gcBootstrap_', returningToken);
-assert.equal(lockCalls - beforeBootstrapLocks, 1, '同日2回目のホーム表示は全体ロックを取らない');
+assert.equal(lockCalls - beforeSecondBootstrapLocks, 0, '同日2回目のホーム表示は全体ロックを取らない');
 assert.equal(sheets.get('PointLog').rows.filter((row) => row[1] === returning && row[3] === 'login_bonus' && (row[4] instanceof Date ? row[4].toISOString().slice(0, 10) : row[4]) === today).length, 1, '同じ日のログインボーナスは一度だけ');
 assert.equal(call('gcFindUser_', returning).values[6], 210, '二度目のホーム表示で残高が増えない');
 const weeklyStudent = `weekly@${domain}`;
@@ -296,9 +296,12 @@ call('gcAdminSaveSettings_', token, { key: 'learningEnabled', value: '1' });
 const sectionId = id();
 const singleId = id();
 const shortId = id();
+const testImageId = 'exam-diagram-used-in-two-questions';
+const testImageUrl = 'https://drive.google.com/file/d/' + testImageId + '/view';
+const testImagePng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR8sAAAAASUVORK5CYII=';
 const testDefinition = { testId, title: '確認テスト', description: '', sections: [{ sectionId, title: '問題', description: '' }], settings: { startAt: '', endAt: '', targetClasses: [], attemptLimit: 0, resultRelease: 'immediate', resultDetail: 'full', pointMultiplier: 1, shuffleQuestions: false, resultsPublished: false }, published: true };
 const questions = [
-  { questionId: singleId, sectionId, type: 'single', text: '正しいもの', options: { choices: ['A', 'B'] }, answer: 'A', points: 5, required: true, shuffleOptions: false, feedbackCorrect: '正解', feedbackWrong: 'もう一度' },
+  { questionId: singleId, sectionId, type: 'single', text: '正しいもの', options: { choices: ['A', 'B'] }, answer: 'A', points: 5, required: true, shuffleOptions: false, feedbackCorrect: '正解', feedbackWrong: 'もう一度', imageUrl: testImageUrl },
   { questionId: shortId, sectionId, type: 'short', text: '名前', options: {}, answer: ['ABC'], points: 5, required: true, shuffleOptions: false, feedbackCorrect: '', feedbackWrong: '' },
 ];
 const previewRequest = { action: 'adminPreviewTest', session: token, payload: { questions, answers: { [singleId]: 'B', [shortId]: 'ａｂｃ' } } };
@@ -310,7 +313,18 @@ assert.equal(testPreview.details[0].feedback, 'もう一度');
 assert.throws(() => call('gcDispatch_', { ...previewRequest, session: studentToken }), /管理者のみ/);
 assert.equal(JSON.stringify(['Users', 'Tests', 'Questions', 'TestResponses', 'TestBest', 'PointLog', 'MissionProgress'].map((name) => sheets.get(name).rows)), beforePreview, '未保存のテストを試し採点しても成績やGは記録しない');
 call('gcAdminSaveTest_', token, { test: testDefinition, questions });
+assert.equal(call('gcGetTest_', studentToken, { testId }).questions[0].imageUrl, testImageUrl, '登録画像がないテストは既存のURLで表示する');
+const testImages = book.insertSheet('TestImages');
+testImages.appendRow(['testId', 'driveFileId', 'mimeType', 'imagePart1', 'imagePart2']);
+testImages.appendRow([id(), testImageId, 'image/png', 'YXNldC1mb3ItYW5vdGhlci10ZXN0']);
+testImages.appendRow([testId, testImageId, 'image/png', testImagePng.slice(0,32), testImagePng.slice(32)]);
 const studentPaper = call('gcGetTest_', studentToken, { testId });
+assert.equal(studentPaper.questions[0].imageUrl, 'data:image/png;base64,' + testImagePng, '受験画面にはドライブのログインを必要としない画像を送る');
+assert.throws(() => call('gcGuestTest_', { testId }, false), /ゲスト/);
+call('gcAdminSaveTest_', token, { test: { ...testDefinition, settings: { ...testDefinition.settings, guestAllowed: true } }, questions });
+assert.equal(call('gcGuestTest_', { testId }, false).questions[0].imageUrl, studentPaper.questions[0].imageUrl);
+call('gcAdminSaveTest_', token, { test: testDefinition, questions });
+assert.equal(call('gcAdminGetTest_', token, { testId }).questions[0].imageUrl, testImageUrl, '編集画面は元の画像URLを保持する');
 assert.equal(JSON.stringify(studentPaper).includes('answer'), false, '受験データに正解を含めない');
 assert.equal(JSON.stringify(studentPaper).includes('feedback'), false, '受験データに解説を含めない');
 const firstTestId = id();

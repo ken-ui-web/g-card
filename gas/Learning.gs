@@ -68,9 +68,33 @@ function gcGetTest_(token, payload) {
   if (attemptsToday >= GC_TEST_DAILY_LIMIT) gcError_('DAILY_TEST_LIMIT', 'このテストは今日は2回受験済みです。日本時間の0時を過ぎると、また受けられます');
   return gcLearnPaper_(test, own.length + 1, attemptsToday + 1);
 }
+function gcLearnAttachImages_(testId, questions) {
+  const fileIds = questions.map(function (question) {
+    const match = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)(?:[/?#]|$)/i.exec(question.imageUrl);
+    return match ? match[1] : '';
+  });
+  const requested = new Set(fileIds.filter(Boolean));
+  if (!requested.size) return;
+  const sheet = gcBook_().getSheetByName('TestImages');
+  if (!sheet) return;
+
+  // The caller has already checked access to this particular test.
+  const images = new Map();
+  sheet.getDataRange().getValues().slice(1).forEach(function (row) {
+    const [ownerTestId, fileId, mimeType] = row;
+    if (ownerTestId !== testId || !requested.has(fileId) || !['image/png','image/jpeg','image/webp'].includes(mimeType)) return;
+    const encoded = row.slice(3).join('');
+    if (encoded && encoded.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) images.set(fileId, 'data:' + mimeType + ';base64,' + encoded);
+  });
+  questions.forEach(function (question, index) {
+    const image = images.get(fileIds[index]);
+    if (image) question.imageUrl = image;
+  });
+}
 function gcLearnPaper_(test, attemptNo, attemptToday) {
   const questions = gcLearnQuestions_(test.testId, false);
   if (!questions.length) gcError_('NOT_AVAILABLE', 'このテストには問題がありません');
+  gcLearnAttachImages_(test.testId, questions);
   if (test.settings.shuffleQuestions) questions.sort(function () { return Math.random() - .5; });
   questions.forEach(function (q) { if (q.shuffleOptions && Array.isArray(q.options.choices)) q.options.choices.sort(function () { return Math.random() - .5; }); });
   return { testId: test.testId, title: test.title, description: test.description, sections: test.sections, questions: questions, attemptNo: attemptNo, attemptToday: attemptToday, dailyAttemptLimit: GC_TEST_DAILY_LIMIT };
