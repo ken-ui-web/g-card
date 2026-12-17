@@ -1,3 +1,5 @@
+import { DeckPresetPicker } from '../portal/DeckPresetPicker';
+import { currentDeckPresets } from '../portal/collection';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { get, onValue, ref, remove, serverTimestamp, set, type Database } from 'firebase/database';
 import { Card } from '../components/Card';
@@ -514,6 +516,7 @@ export function OnlinePage() {
               <button className="button button--primary" disabled={busy || selectedValid.length !== 4 || selectedSsr > 1} onClick={() => { void submitDeck(); }}>{busy ? 'デッキを送信中…' : '対戦を始める'}</button>
               <span role="status">選択中 {selectedValid.length} / 4 枚{pool.length === 4 ? ' · 4枚を使って対戦できます' : ''}</span>
             </div>
+            {account && <DeckPresetPicker battle presets={currentDeckPresets(account.deckPresets, [], pool.map((item) => item.id))} disabled={busy} onSelect={(_, slots) => setSelectedSlots(slots)} />}
             <h3 className="battle-deck-subtitle">選択中の4枚</h3>
             <div className="battle-deck-slots" aria-label="選択中の4枚">
               {selectedValidSlots.map((id, index) => {

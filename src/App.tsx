@@ -1,3 +1,5 @@
+import { DeckPresetPicker } from './portal/DeckPresetPicker';
+import { currentDeckPresets } from './portal/collection';
 import { BattleHistory } from './components/BattleHistory';
 import { roundRecord } from './game/roundRecord';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -552,6 +554,7 @@ function App() {
           <span role="status">選択中 {activeSelection.length} / 4 枚</span>
         </div>
         {deckError && <p className="portal-error" role="alert">{deckError}</p>}
+        {usingOwnedDeck && account && <DeckPresetPicker battle presets={currentDeckPresets(account.deckPresets, [], deckOptions.map((item) => item.id))} disabled={starting} onSelect={(_, slots) => setOwnedSlots(slots)} />}
         <h2 className="battle-deck-subtitle">選択中の4枚</h2>
         <div className="battle-deck-slots" aria-label="選択中の4枚">
           {activeSlots.map((id, index) => {

@@ -1,3 +1,4 @@
+import type { PlayerCollection } from './collection';
 import { guestAction } from './guest';
 import { rememberPeriodAccess, type PeriodAccessReceipt } from './periodAccessState';
 import { schoolAccessMessage, schoolBlocked, schoolBlockedActions, schoolNow, updateSchoolAccess, updateSchoolRole, type SchoolAccess } from './schoolAccess';
@@ -39,7 +40,9 @@ export interface PublicShopConfig {
 export interface BattleDeckConfig { deckId: string; name: string; cardIds: string[]; maxLife: number; rockTrainLevel: number }
 export interface MissionState { missionId: string; period: string; condition: string; targetCount: number; reward: number; label: string; progress: number; completed: boolean }
 export interface TrainingPolicyNotice { version: string; bonus: number; refund: number; changes: { cardId: string; name: string; from: number; to: number; refund: number }[] }
-export interface EconomyState {
+export interface EconomyState extends PlayerCollection {
+  saleProceeds?: number;
+  soldCount?: number;
   christmasPurchases?: number;
   fused?: { ownedId: string; added: number; refund: number };
   guaranteedSanta?: boolean;
@@ -64,7 +67,7 @@ export interface EconomyState {
 // still return the full inventory; accept both during deployment and retries.
 export type EconomyUpdate = Omit<EconomyState, 'ownedCards'> & { ownedCards?: OwnedCard[] };
 
-export interface BootstrapData {
+export interface BootstrapData extends PlayerCollection {
   tower?: { published: boolean; badge: boolean };
   christmasPurchases?: number;
   frames?: PlayerFrame[];
@@ -187,11 +190,14 @@ export async function callApi<T>(action: string, session: string | null, payload
       if (frames?.some((frame) => !frame.noticeSeen) && session) window.dispatchEvent(new CustomEvent('g-card-frame-reward', { detail: { frames, session } }));
       return result.data;
     } catch (failure) {
-      const busy = (failure as Error & { code?: string })?.code === 'BUSY';
-      const transient = busy || failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'AbortError');
+      const code = (failure as Error & { code?: string })?.code;
+      const busy = code === 'BUSY';
+      const recovering = code === 'SAVE_FAILED' && (action === 'sellCard' || action === 'claimCollectionRewards');
+      const transient = busy || recovering || failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'AbortError');
       if (!transient) throw failure;
       if (attempt === maxAttempts - 1) {
         if (dashboard) throw new Error('ダッシュボードを取得できませんでした。少し待って「更新」を押してください。');
+        if (recovering) throw failure;
         throw busy ? new Error('利用が集中しています。少し待ってからもう一度試してください') : new Error('サーバーと通信できません。接続を確認してもう一度試してください');
       }
       await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1) + Math.random() * 350));

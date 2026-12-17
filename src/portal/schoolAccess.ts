@@ -16,7 +16,7 @@ export function schoolRouteAllowed(hash: string): boolean {
   return ['', '#/home', '#/tests', '#/reflections'].includes(hash) || hash.startsWith('#/tests?');
 }
 export const schoolBlockedActions = new Set([
-  'buyCard', 'sellCard', 'openPack', 'fuseCard', 'train', 'saveDeck', 'reportBattle',
+  'buyCard', 'sellCard', 'openPack', 'fuseCard', 'train', 'saveDeck', 'saveDeckPreset', 'claimCollectionRewards', 'reportBattle',
   'getCpuRecent', 'getBattleMenu', 'onlineJoin', 'onlineDeck', 'getRanking',
   'getBattleConfig', 'getPublicBattleConfig', 'getPublicShopConfig',
   'getChristmas', 'previewChristmas', 'getPublicChristmas', 'verifyGuestInvite', 'equipFrame',

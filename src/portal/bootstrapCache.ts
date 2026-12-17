@@ -94,6 +94,10 @@ export function mergeEconomy(data: BootstrapData, state: EconomyUpdate): Bootstr
   return {
     ...data,
     frames: state.frames ?? data.frames,
+    deckPresets: state.deckPresets ?? data.deckPresets,
+    acquiredCardIds: state.acquiredCardIds ?? data.acquiredCardIds,
+    collectionCount: state.collectionCount ?? data.collectionCount,
+    collectionRewards: state.collectionRewards ?? data.collectionRewards,
     christmas: state.christmas === undefined ? data.christmas : state.christmas,
     profile: { ...data.profile, gPoint: state.gPoint, maxLife: state.maxLife, runCount: state.runCount, pityCounter: state.pityCounter },
     christmasPurchases: state.christmasPurchases ?? data.christmasPurchases,

@@ -2,8 +2,8 @@ const logoUrl = `${import.meta.env.BASE_URL}images/brand/logo.png`;
 // Add student-facing changes to this day's list; admin-only changes do not affect it.
 const studentRelease = {
   version: '2.0',
-  date: '12/11',
-  changes: ['対戦後にカード画像付きで各ラウンドを振り返れます。開催中はCPU対戦にサンタが登場し、限定パックをショップの先頭に表示します。'],
+  date: '12/17',
+  changes: ['カードをまとめて売却でき、デッキを3つ保存できます。図鑑に入手記録が残り、集めた種類数に応じてGボーナスを受け取れます。'],
 } as const;
 
 function BrandContent() {

@@ -64,11 +64,11 @@ function gcChristmasPacks_(packs) {
   const live = gcChristmasConfig_().live;
   return gcChristmasActive_(live) ? packs.filter(function (pack) { return pack.packId !== GC_CHRISTMAS_ID; }).concat([gcChristmasPack_(live)]) : packs.filter(function (pack) { return pack.packId !== GC_CHRISTMAS_ID; });
 }
-function gcChristmasCards_(identity, owned) {
+function gcChristmasCards_(identity, owned, acquired) {
   if (GC_EVENT_CARD_IDS.some(function (id) { return !gcCardMaster_().some(function (card) { return card.cardId === id; }); })) gcWithLock_(function () { gcChristmasEnsureCard_(); });
   const live = gcChristmasConfig_().live;
   const disclosed = Boolean(identity && identity.admin || live && live.published || identity && (owned || gcOwned_(identity.email)).some(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) >= 0; }));
-  return gcCardMaster_().filter(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) < 0 || disclosed; }).map(function (card) {
+  return gcCardMaster_().filter(function (card) { return GC_EVENT_CARD_IDS.indexOf(card.cardId) < 0 || disclosed || (acquired || []).indexOf(card.cardId) >= 0; }).map(function (card) {
     return GC_EVENT_CARD_IDS.indexOf(card.cardId) >= 0 ? Object.assign({}, card, { name: card.cardId === 'G023' ? 'サンタアッパー' : card.name, active: gcChristmasActive_(live), inPack: gcChristmasActive_(live), shopPrice: null }) : card;
   });
 }
@@ -294,10 +294,11 @@ function gcRecoverEventTransactions_() {
   const book = gcBook_();
   const log = book.getSheetByName('EventTransactions');
   if (!log || log.getLastRow() < 2) return;
-  const rows = log.getDataRange().getValues();
-  rows.forEach(function (row, index) {
-    if (!index || row[2] !== 'pending') return;
-    const writes = JSON.parse(row[1]);
+  const states = log.getRange(2, 3, log.getLastRow() - 1, 1).getValues();
+  states.forEach(function (row, index) {
+    if (row[0] !== 'pending') return;
+    const rowNumber = index + 2;
+    const writes = JSON.parse(log.getRange(rowNumber, 2).getValue());
     writes.forEach(function (write) {
       const sheet = book.getSheetByName(write.sheet);
       if (!sheet) gcError_('SAVE_FAILED', '保存先を確認できません。もう一度お試しください');
@@ -305,7 +306,7 @@ function gcRecoverEventTransactions_() {
     });
     SpreadsheetApp.flush();
     // Clear private payload after completion; durable operation receipts remain.
-    log.getRange(index + 1, 2, 1, 2).setValues([['','done']]);
+    log.getRange(rowNumber, 2, 1, 2).setValues([['','done']]);
     SpreadsheetApp.flush();
   });
 }
@@ -375,14 +376,12 @@ function gcFuseCard_(token, payload, requestId) {
     const now = new Date().toISOString(); material[6] = now;
     const record = gcFindUser_(identity.email), user = gcUserObject_(record);
     user.gPoint = Number(user.gPoint || 0) + refund; user.totalEarned = Number(user.totalEarned || 0) + refund; user.updatedAt = now;
-    const deck = user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [];
-    if (deck.indexOf(payload.materialId) >= 0) user.lastDeckJson = '';
+    const previousCollection = user.collectionJson;
+    gcRemoveDeckCards_(user, new Set([payload.materialId]));
+    if (user.collectionJson !== previousCollection) gcEnsureCollectionColumn_(record.sheet);
     const writes = [
       { sheet: sheet, row: ti + 1, values: [target] }, { sheet: sheet, row: mi + 1, values: [material] },
-      { sheet: record.sheet, row: record.rowNumber, column: 7, values: [[user.gPoint]] },
-      { sheet: record.sheet, row: record.rowNumber, column: 9, values: [[user.totalEarned]] },
-      { sheet: record.sheet, row: record.rowNumber, column: 13, values: [[user.lastDeckJson || '']] },
-      { sheet: record.sheet, row: record.rowNumber, column: 16, values: [[user.updatedAt]] },
+      { sheet: record.sheet, row: record.rowNumber, values: [gcUserValues_(user)] },
       { sheet: log, row: log.getLastRow() + 1, values: [[requestId, identity.email, payload.ownedId, payload.materialId, added, refund, now]] },
     ];
     if (refund) { const pointLog = gcSheet_('PointLog'); writes.push({ sheet: pointLog, row: pointLog.getLastRow() + 1, values: [[Utilities.getUuid(), identity.email, refund, 'fusion_training_refund', requestId, user.gPoint, now]] }); }

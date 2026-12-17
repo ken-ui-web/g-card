@@ -65,8 +65,12 @@ function gcTowerChange_(token, payload, requestId) {
 }
 
 function gcTowerCheckCard_(email, ownedId) {
+  return gcTowerCheckCards_(email, [ownedId]);
+}
+
+function gcTowerCheckCards_(email, ids) {
   // A stopped tower can be reopened, so its registered cards stay available for that run.
   if (!PropertiesService.getScriptProperties().getProperty(GC_TOWER_PUBLISHED)) return;
   const progress = gcTowerRecord_(email, false).data;
-  if (GC_ONLINE_ENGINE.towerRegistered(progress, ownedId)) gcError_('TOWER_CARD_IN_USE', 'タワー挑戦中のカードです。挑戦を終えると売却・合成素材に使えます。');
+  if (ids.some(function (id) { return GC_ONLINE_ENGINE.towerRegistered(progress, id); })) gcError_('TOWER_CARD_IN_USE', 'タワー挑戦中のカードです。挑戦を終えると売却・合成素材に使えます。');
 }

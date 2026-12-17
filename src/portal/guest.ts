@@ -4,6 +4,8 @@ import { TRAINING_POLICY_BONUS, TRAINING_POLICY_VERSION, trainingCap, trainingCo
 import type { BootstrapData, ChristmasEvent, EconomyState, MissionState, OwnedCard, PlayerFrame, PublicShopConfig, TrainingPolicyNotice } from './api';
 import { CHRISTMAS_FRAME_ID } from '../data/frames';
 import { towerRegistered } from '../game/tower';
+import { collectionProgress, currentDeckPresets, deckPresetsOrDefault, type DeckPreset } from './collection';
+import type { DeckSlots } from '../data/deckSlots';
 import { guestTowerKey, loadLocalTower } from './towerStorage';
 
 const key = 'g-card-guest-v1';
@@ -32,13 +34,13 @@ export function applyGuestShopConfig(data: BootstrapData, config: PublicShopConf
   return {
     ...data,
     christmas: data.christmas ?? config.christmas,
-    cardMaster: data.cardMaster.filter((card) => byId.has(card.cardId) || data.ownedCards.some((owned) => owned.cardId === card.cardId)).map((card) => ({ ...card, ...byId.get(card.cardId) })),
+    cardMaster: data.cardMaster.filter((card) => byId.has(card.cardId) || data.acquiredCardIds?.includes(card.cardId) || data.ownedCards.some((owned) => owned.cardId === card.cardId)).map((card) => ({ ...card, ...byId.get(card.cardId) })),
     packs: config.packs,
     economy: { ...data.economy, packDailyLimit: config.packDailyLimit, sellPrices: config.sellPrices },
   };
 }
 type GuestTest = { attempts: number; day: string; attemptsToday: number; perfect: boolean; perfectEventId?: string; latestId: string; latestAward: number };
-type GuestState = { christmasPurchases?: number; frames?: PlayerFrame[]; tests?: Record<string, GuestTest>; nickname: string; gPoint: number; runCount: number; pityCounter: number; ownedCards: OwnedCard[]; lastDeck: string[]; lastLoginDate: string; loginStreak: number; loginWeekDays: string[]; weeklyBonusWeek: string; dailyDate: string; daily: EconomyState['daily']; firstWinGiven: boolean; missions: MissionState[]; missionWeek: string; processed: Record<string, EconomyState>; reportedBattles: Record<string, EconomyState>; battleHistory: { battleId: string; result: string; cpuLevel: number; deckMode: string; awarded: number; at: string }[]; trainingPolicy?: TrainingPolicyNotice & { acknowledged: boolean } };
+type GuestState = { deckPresets?: DeckPreset[]; acquiredCardIds?: string[]; claimedCollectionRewards?: number[]; christmasPurchases?: number; frames?: PlayerFrame[]; tests?: Record<string, GuestTest>; nickname: string; gPoint: number; runCount: number; pityCounter: number; ownedCards: OwnedCard[]; lastDeck: string[]; lastLoginDate: string; loginStreak: number; loginWeekDays: string[]; weeklyBonusWeek: string; dailyDate: string; daily: EconomyState['daily']; firstWinGiven: boolean; missions: MissionState[]; missionWeek: string; processed: Record<string, EconomyState>; reportedBattles: Record<string, EconomyState>; battleHistory: { battleId: string; result: string; cpuLevel: number; deckMode: string; awarded: number; at: string }[]; trainingPolicy?: TrainingPolicyNotice & { acknowledged: boolean } };
 
 function guestChristmas(state: GuestState): ChristmasEvent | null {
   const event = guestEvent;
@@ -115,6 +117,7 @@ function read(): GuestState {
     state.trainingPolicy = { version: TRAINING_POLICY_VERSION, bonus: TRAINING_POLICY_BONUS, refund, changes, acknowledged: false };
     write(state);
   }
+  state.acquiredCardIds = [...new Set([...(state.acquiredCardIds ?? []), ...state.ownedCards.map((owned) => owned.cardId)])];
   state.reportedBattles ??= {};
   state.battleHistory ??= [];
   const weekStart = monday(today());
@@ -157,9 +160,28 @@ function awardMission(state: GuestState, condition: string, count: number) {
   });
   return completed;
 }
+function guestCollection(state: GuestState) {
+  const acquiredCardIds = [...new Set([...(state.acquiredCardIds ?? []), ...state.ownedCards.map((owned) => owned.cardId)])];
+  state.acquiredCardIds = acquiredCardIds;
+  return { acquiredCardIds, deckPresets: currentDeckPresets(state.deckPresets, state.lastDeck, state.ownedCards.map((owned) => owned.ownedId)),
+    ...collectionProgress(acquiredCardIds, state.claimedCollectionRewards ?? []) };
+}
+function removeGuestDeckCards(state: GuestState, removed: Set<string>) {
+  const presets = deckPresetsOrDefault(state.deckPresets, state.lastDeck);
+  if (presets.some((preset) => preset.slots.some((id) => id && removed.has(id)))) {
+    state.deckPresets = presets.map((preset) => ({ ...preset, slots: preset.slots.map((id) => id && removed.has(id) ? null : id) as DeckSlots }));
+  }
+  if (state.lastDeck.some((id) => removed.has(id))) state.lastDeck = [];
+}
+function validateGuestDeck(state: GuestState, slots: unknown, allowEmpty: boolean): asserts slots is DeckSlots {
+  if (!Array.isArray(slots) || slots.length !== 4 || slots.some((id) => typeof id !== 'string' && !(allowEmpty && id === null))) throw new Error('デッキを確認してください');
+  const ids = slots.filter((id) => id !== null);
+  const owned = new Map(state.ownedCards.map((item) => [item.ownedId, item.cardId]));
+  if (new Set(ids).size !== ids.length || ids.some((id) => !owned.has(id)) || ids.filter((id) => card(owned.get(id)!).rarity === 'SSR').length > 1) throw new Error('デッキを確認してください');
+}
 function snapshot(state: GuestState, extra: Partial<EconomyState> = {}): EconomyState {
   const christmas = guestChristmas(state);
-  return { christmasPurchases: state.christmasPurchases ?? 0, christmas, frames: state.frames ?? [], gPoint: state.gPoint, runCount: state.runCount, pityCounter: state.pityCounter, maxLife: 100 + state.runCount * 5, ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily, ...extra };
+  return { christmasPurchases: state.christmasPurchases ?? 0, christmas, frames: state.frames ?? [], gPoint: state.gPoint, runCount: state.runCount, pityCounter: state.pityCounter, maxLife: 100 + state.runCount * 5, ownedCards: state.ownedCards, lastDeck: state.lastDeck, missions: state.missions, daily: state.daily, ...guestCollection(state), ...extra };
 }
 function card(id: string) { const result = availableCards.find((item) => item.cardId === id); if (!result) throw new Error('カードが見つかりません'); return result; }
 function amount(value: unknown) { const result = Number(value); if (!Number.isInteger(result) || result < 1 || result > 100) throw new Error('回数を確認してください'); return result; }
@@ -185,7 +207,7 @@ function bootstrap(state: GuestState): BootstrapData {
   const christmas = guestChristmas(state);
   if ((state.frames?.length ?? 0) > frameCount) write(state);
   const data: BootstrapData = {
-    christmasPurchases: state.christmasPurchases ?? 0, frames: state.frames ?? [], christmas,
+    christmasPurchases: state.christmasPurchases ?? 0, frames: state.frames ?? [], christmas, ...guestCollection(state),
     profile: { nickname: state.nickname, role: 'student', gPoint: state.gPoint, maxLife: 100 + state.runCount * 5, runCount: state.runCount, pityCounter: state.pityCounter },
     needsNickname: !state.nickname, loginBonus: { ...bonus, dailyAmount: 10, weeklyBonus: 100 }, trainingPolicyNotice: state.trainingPolicy && !state.trainingPolicy.acknowledged ? state.trainingPolicy : null, ownedCards: state.ownedCards,
     cardMaster: availableCards.map((item, index) => ({ cardId: item.cardId, name: item.name, type: item.type, rarity: item.rarity, image: item.frontImage, text: item.text, effects: item.effects, trainingMultiplier: item.trainingMultiplier, trainingBonus: item.trainingBonus, shopPrice: null, inPack: false, active: false, sortOrder: order.indexOf(item.type) * 100 + index })),
@@ -246,13 +268,23 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     const acquired = { ownedId: crypto.randomUUID(), cardId: selected.cardId, trainLevel: 0, trainingSpent: 0, source: 'shop' };
     state.ownedCards.push(acquired); extra = { acquired: [acquired] };
   } else if (action === 'sellCard') {
-    if (state.ownedCards.length <= 4) throw new Error('カードは4枚以上残してください');
-    const target = state.ownedCards.find((item) => item.ownedId === payload.ownedId);
-    if (!target) throw new Error('このカードは所持していません');
-    if (towerRegistered(loadLocalTower(guestTowerKey), target.ownedId)) throw new Error('タワー挑戦中のカードです。挑戦を終えると売却できます。');
-    state.gPoint += (activeShopConfig?.sellPrices[card(target.cardId).rarity] ?? sellPrices[card(target.cardId).rarity]) + (target.trainingSpent ?? 0);
-    state.ownedCards = state.ownedCards.filter((item) => item.ownedId !== target.ownedId);
-    if (state.lastDeck.includes(target.ownedId)) state.lastDeck = [];
+    const ids = payload.ownedIds === undefined ? [payload.ownedId] : payload.ownedIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length || ids.some((id) => typeof id !== 'string' || !id)) throw new Error('売却するカードを確認してください（1〜50枚）');
+    if (state.ownedCards.length - ids.length < 4) throw new Error('カードは4枚以上残してください');
+    const inventory = new Map(state.ownedCards.map((item) => [item.ownedId, item]));
+    if (ids.some((id) => !inventory.has(id))) throw new Error('所持していないカードは売却できません');
+    const tower = loadLocalTower(guestTowerKey);
+    if (ids.some((id) => towerRegistered(tower, id))) throw new Error('タワー挑戦中のカードです。挑戦を終えると売却できます。');
+    const prices = activeShopConfig?.sellPrices ?? sellPrices;
+    const proceeds = ids.reduce((sum, id) => {
+      const target = inventory.get(id)!;
+      return sum + prices[card(target.cardId).rarity] + (target.trainingSpent ?? trainingCostBetween(target.trainLevel, 0));
+    }, 0);
+    const removed = new Set<string>(ids);
+    removeGuestDeckCards(state, removed);
+    state.ownedCards = state.ownedCards.filter((item) => !removed.has(item.ownedId));
+    state.gPoint += proceeds;
+    extra = { soldCount: ids.length, saleProceeds: proceeds };
   } else if (action === 'fuseCard') {
     const target = state.ownedCards.find(item => item.ownedId === payload.ownedId);
     const material = state.ownedCards.find(item => item.ownedId === payload.materialId);
@@ -266,7 +298,7 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     target.trainLevel = target.cardId === 'G023' ? preview.after : 1;
     target.fusionUsed = true;
     state.ownedCards = state.ownedCards.filter(item => item.ownedId !== material.ownedId);
-    if (state.lastDeck.includes(material.ownedId)) state.lastDeck = [];
+    removeGuestDeckCards(state, new Set([material.ownedId]));
     state.gPoint += refund;
     extra = { fused: { ownedId: target.ownedId, added: preview.added, refund } };
   } else if (action === 'train') {
@@ -302,9 +334,26 @@ export function guestAction(action: string, payload: Record<string, unknown>, re
     if (!trained) throw new Error('Gポイントが足りません');
     extra = { trained, completedMissions: awardMission(state, 'train', missionCount) };
   } else if (action === 'saveDeck') {
-    const ids = payload.ownedIds as string[];
-    if (!Array.isArray(ids) || ids.length !== 4 || new Set(ids).size !== 4 || !ids.every((id) => state.ownedCards.some((item) => item.ownedId === id)) || ids.filter((id) => card(state.ownedCards.find((item) => item.ownedId === id)!.cardId).rarity === 'SSR').length > 1) throw new Error('デッキを確認してください');
-    state.lastDeck = ids;
+    const ids = payload.ownedIds;
+    validateGuestDeck(state, ids, false);
+    state.deckPresets ??= deckPresetsOrDefault(undefined, state.lastDeck);
+    state.lastDeck = ids as string[];
+  } else if (action === 'saveDeckPreset') {
+    const index = Number(payload.index);
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    const slots = payload.slots;
+    if (index !== payload.index || ![0, 1, 2].includes(index) || !name || name.length > 16) throw new Error('デッキ名は1〜16文字で入力してください');
+    validateGuestDeck(state, slots, true);
+    const presets = state.deckPresets ??= deckPresetsOrDefault(undefined, state.lastDeck);
+    presets[index] = { name, slots };
+    if (slots.every(Boolean)) state.lastDeck = slots as string[];
+  } else if (action === 'claimCollectionRewards') {
+    const progress = guestCollection(state);
+    const rewards = progress.collectionRewards.filter((tier) => !tier.claimed && tier.count <= progress.collectionCount);
+    const awarded = rewards.reduce((sum, tier) => sum + tier.reward, 0);
+    state.gPoint += awarded;
+    (state.claimedCollectionRewards ??= []).push(...rewards.map((tier) => tier.count));
+    extra = { awarded };
   } else if (action === 'openPack') {
     const pack = activeShopConfig?.packs.find((item) => item.packId === payload.packId);
     if (pack?.eventId === 'christmas-2026' && (!activeShopConfig?.christmas?.published || Date.now() < Date.parse(activeShopConfig.christmas.startAt) || Date.now() > Date.parse(activeShopConfig.christmas.endAt))) throw new Error('このパックの開催期間外です');

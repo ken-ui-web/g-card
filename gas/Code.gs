@@ -1,10 +1,11 @@
 // Gカード。学校アカウント所有のスプレッドシートに紐づけて使う。
 // 秘密の値と名簿は、このソースではなくスクリプトプロパティとシートに保存する。
 const GC_TZ = 'Asia/Tokyo';
+const GC_COLLECTION_REWARDS = [[10, 100], [20, 150], [30, 200], [40, 250]];
 const GC_EVENT_CARD_IDS = ['G023','C018','P019'];
 const GC_HEADERS = {
   PeriodAccess: ['dateKey', 'email', 'periodKey', 'firstAccessAt'],
-  Users: ['email', 'role', 'class', 'number', 'name', 'nickname', 'gPoint', 'runCount', 'totalEarned', 'loginStreak', 'lastLoginDate', 'pityCounter', 'lastDeckJson', 'welcomeGiven', 'createdAt', 'updatedAt', 'trainingPolicyJson'],
+  Users: ['email', 'role', 'class', 'number', 'name', 'nickname', 'gPoint', 'runCount', 'totalEarned', 'loginStreak', 'lastLoginDate', 'pityCounter', 'lastDeckJson', 'welcomeGiven', 'createdAt', 'updatedAt', 'trainingPolicyJson', 'collectionJson'],
   OwnedCards: ['ownedId', 'email', 'cardId', 'trainLevel', 'source', 'acquiredAt', 'soldAt', 'trainingSpent'],
   Cards: ['cardId', 'name', 'type', 'rarity', 'text', 'effects', 'trainingMultiplier', 'image', 'shopPrice', 'inPack', 'active', 'sortOrder', 'flavor', 'trainingBonus'],
   Packs: ['packId', 'name', 'price', 'cardsPerPack', 'rarityRatesJson', 'cardPoolJson', 'pityCount', 'startAt', 'endAt', 'active', 'imageKey'],
@@ -133,9 +134,13 @@ function setup() {
         sheet.getRange(1, 14, 1, 3).setValues([headers.slice(13)]);
         for (let i = 13; i < headers.length; i++) actual[i] = headers[i];
       }
-      if (name === 'Users' && actual.slice(0, -1).join('|') === headers.slice(0, -1).join('|') && actual[headers.length - 1] === '') {
-        sheet.getRange(1, headers.length).setValue('trainingPolicyJson');
-        actual[headers.length - 1] = 'trainingPolicyJson';
+      if (name === 'Users') {
+        for (let i = 16; i < headers.length; i++) {
+          if (actual[i] === '' && actual.slice(0, i).join('|') === headers.slice(0, i).join('|')) {
+            sheet.getRange(1, i + 1).setValue(headers[i]);
+            actual[i] = headers[i];
+          }
+        }
       }
       if (name === 'OwnedCards' && actual.slice(0, -1).join('|') === headers.slice(0, -1).join('|') && actual[headers.length - 1] === '') {
         sheet.getRange(1, headers.length).setValue('trainingSpent');
@@ -278,6 +283,8 @@ function gcDispatch_(request) {
     case 'getEventStorageStatus': return gcEventStorageStatus_();
     case 'train': return gcTrain_(request.session, request.payload || {}, request.requestId);
     case 'saveDeck': return gcSaveDeck_(request.session, request.payload || {});
+    case 'saveDeckPreset': return gcSaveDeckPreset_(request.session, request.payload || {});
+    case 'claimCollectionRewards': return gcClaimCollectionRewards_(request.session, request.requestId);
     case 'reportBattle': return gcReportBattle_(request.session, request.payload || {});
     case 'getCpuRecent': return gcGetCpuRecent_(request.session);
     case 'getBattleMenu': return gcBattleMenu_(request.session);
@@ -344,7 +351,7 @@ function gcDispatch_(request) {
 
 // Global school-time authorization lives in Script Properties. Public checks do
 // not read Sheets, acquire a lock or reveal roster data.
-const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','verifyGuestInvite','equipFrame','getTower','changeTower','sendFeedback'];
+const GC_SCHOOL_BLOCKED_ACTIONS = ['buyCard','sellCard','openPack','fuseCard','train','saveDeck','saveDeckPreset','claimCollectionRewards','reportBattle','getCpuRecent','getBattleMenu','onlineJoin','onlineDeck','getRanking','getBattleConfig','getPublicBattleConfig','getPublicShopConfig','getChristmas','previewChristmas','getPublicChristmas','verifyGuestInvite','equipFrame','getTower','changeTower','sendFeedback'];
 function gcSchoolWindow_(time) {
   const japan = new Date(time + 9 * 3600000), day = japan.getUTCDay();
   const minute = japan.getUTCHours() * 60 + japan.getUTCMinutes();
@@ -496,7 +503,11 @@ function gcUserObject_(record) {
 }
 
 function gcWriteUser_(record, user) {
-  record.sheet.getRange(record.rowNumber, 1, 1, GC_HEADERS.Users.length).setValues([GC_HEADERS.Users.map(function (key) { return user[key] === undefined ? '' : user[key]; })]);
+  record.sheet.getRange(record.rowNumber, 1, 1, GC_HEADERS.Users.length).setValues([gcUserValues_(user)]);
+}
+
+function gcUserValues_(user) {
+  return GC_HEADERS.Users.map(function (key) { return user[key] === undefined ? '' : user[key]; });
 }
 
 function gcValidateGoogle_(idToken, settings) {
@@ -586,7 +597,7 @@ function gcLogin_(payload) {
       const existing = gcFindUser_(email);
       if (existing) return existing;
       const now = new Date().toISOString();
-      gcSheet_('Users').appendRow([email, 'admin', '', '', '', '', 0, 0, 0, 0, '', 0, '', false, now, now]);
+      gcSheet_('Users').appendRow([email, 'admin', '', '', '', '', 0, 0, 0, 0, '', 0, '', false, now, now, '', '']);
       return gcFindUser_(email);
     });
   }
@@ -650,12 +661,59 @@ function gcRarityRates_(json) {
   return rates;
 }
 
-function gcOwned_(email, frames) {
-  const cards = gcSheet_('OwnedCards').getDataRange().getValues().slice(1).filter(function (row) { return String(row[1]).toLowerCase() === email && !row[6]; }).map(function (row) {
+function gcInventory_(email, frames) {
+  const rows = gcSheet_('OwnedCards').getDataRange().getValues().slice(1).filter(function (row) { return String(row[1]).toLowerCase() === email; });
+  const ownedCards = rows.filter(function (row) { return !row[6]; }).map(function (row) {
     return { ownedId: row[0], cardId: row[2], trainLevel: Number(row[3] || 0), source: row[4], trainingSpent: row[7] === '' ? null : Number(row[7] || 0) };
   });
   const fused = gcFusionTargets_(email);
-  return gcFramedOwned_(email, cards.map(function (card) { return Object.assign(card, { fusionUsed: fused.indexOf(card.ownedId) >= 0 }); }), frames);
+  ownedCards.forEach(function (card) { card.fusionUsed = fused.indexOf(card.ownedId) >= 0; });
+  return { ownedCards: gcFramedOwned_(email, ownedCards, frames), acquiredCardIds: Array.from(new Set(rows.map(function (row) { return row[2]; }).filter(Boolean))) };
+}
+
+function gcOwned_(email, frames) {
+  return gcInventory_(email, frames).ownedCards;
+}
+
+function gcPlayerCollection_(user, defaultSlots) {
+  const collection = user.collectionJson ? JSON.parse(user.collectionJson) : {};
+  return {
+    presets: collection.presets || [
+      { name: 'デッキ1', slots: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : defaultSlots || [] },
+      { name: 'デッキ2', slots: [] }, { name: 'デッキ3', slots: [] },
+    ],
+    claimed: collection.claimed || [],
+    claimReceipt: collection.claimReceipt,
+  };
+}
+
+function gcStarterDeckSlots_(ownedCards) {
+  return GC_INITIAL_CARDS.map(function (id) {
+    const owned = ownedCards.find(function (card) { return card.cardId === id; });
+    return owned ? owned.ownedId : null;
+  });
+}
+
+function gcCollectionState_(user, inventory) {
+  const collection = gcPlayerCollection_(user, gcStarterDeckSlots_(inventory.ownedCards));
+  const available = new Set(inventory.ownedCards.map(function (card) { return card.ownedId; }));
+  const regular = new Set(GC_ALL_CARD_IDS);
+  return {
+    deckPresets: collection.presets.map(function (preset) {
+      return { name: preset.name, slots: [0, 1, 2, 3].map(function (index) { return available.has(preset.slots[index]) ? preset.slots[index] : null; }) };
+    }),
+    acquiredCardIds: inventory.acquiredCardIds,
+    collectionCount: inventory.acquiredCardIds.filter(function (id) { return regular.has(id); }).length,
+    collectionRewards: GC_COLLECTION_REWARDS.map(function (tier) { return { count: tier[0], reward: tier[1], claimed: collection.claimed.indexOf(tier[0]) >= 0 }; }),
+  };
+}
+
+function gcEnsureCollectionColumn_(sheet) {
+  const column = GC_HEADERS.Users.indexOf('collectionJson') + 1;
+  const cell = sheet.getRange(1, column);
+  const header = cell.getValue();
+  if (header === '') cell.setValue('collectionJson');
+  else if (header !== 'collectionJson') gcError_('NOT_SETUP', '利用者シートの見出しを確認してください');
 }
 
 function gcPackImageKey_(value, packId) {
@@ -800,9 +858,10 @@ function gcBootstrap_(token) {
   }
   const policy = user.trainingPolicyJson ? JSON.parse(user.trainingPolicyJson) : null;
   const frames = gcFrames_(identity.email);
-  const owned = gcOwned_(identity.email, frames);
+  const inventory = gcInventory_(identity.email, frames);
+  const owned = inventory.ownedCards;
   const christmas = gcChristmasView_(identity.email, false);
-  return {
+  return Object.assign({
       profile: { nickname: String(user.name || (identity.admin ? user.nickname || '先生' : '')).trim(), role: identity.admin ? 'admin' : 'student', gPoint: Number(user.gPoint || 0), maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0) },
       needsNickname: false,
       playLimit: identity.playLimit,
@@ -814,7 +873,7 @@ function gcBootstrap_(token) {
         changes: policy.changes.map(function (change) { return { cardId: change.cardId, name: change.name, from: change.from, to: change.to, refund: change.refund }; }),
       } : null,
       ownedCards: owned,
-      cardMaster: gcChristmasCards_(identity, owned),
+      cardMaster: gcChristmasCards_(identity, owned, inventory.acquiredCardIds),
       lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
       packs: gcChristmasPacks_(gcPackMaster_()),
       frames: frames, christmas: christmas, christmasPurchases: christmas ? christmas.purchases : gcChristmasPurchaseCount_(identity.email),
@@ -827,7 +886,7 @@ function gcBootstrap_(token) {
       unreadTests: 0, pendingReflections: 0,
       learning: { enabled: identity.admin || identity.settings.learningEnabled === '1' },
       online: { enabled: identity.settings.onlineEnabled === '1', rankingEnabled: identity.settings.rankingEnabled !== '0', rewardDailyCap: gcNumber_(identity.settings, 'onlineRewardDailyCap', 3, 0, 100) },
-    };
+    }, gcCollectionState_(user, inventory));
 }
 
 function gcImportRoster_(token, payload) {
@@ -861,7 +920,7 @@ function gcImportRoster_(token, payload) {
         sheet.getRange(rowNumber, 3, 1, 3).setValues([[entry[1], entry[2], entry[3]]]);
         updated++;
       } else {
-        additions.push([entry[0], 'student', entry[1], entry[2], entry[3], '', 0, 0, 0, 0, '', 0, '', false, now, now]);
+        additions.push([entry[0], 'student', entry[1], entry[2], entry[3], '', 0, 0, 0, 0, '', 0, '', false, now, now, '', '']);
       }
     });
     if (additions.length) sheet.getRange(sheet.getLastRow() + 1, 1, additions.length, GC_HEADERS.Users.length).setValues(additions);
@@ -886,7 +945,7 @@ function gcTrainingSpentEstimate_(level, settings) {
 
 function gcEnsureTrainingPolicyColumn_() {
   const sheet = gcSheet_('Users');
-  const column = GC_HEADERS.Users.length;
+  const column = GC_HEADERS.Users.indexOf('trainingPolicyJson') + 1;
   const header = sheet.getRange(1, column).getValues()[0][0];
   if (header === '') sheet.getRange(1, column).setValue('trainingPolicyJson');
   else if (header !== 'trainingPolicyJson') gcError_('NOT_SETUP', '利用者シートの見出しを確認してください');
@@ -969,14 +1028,15 @@ function gcState_(identity, extra, snapshot) {
   const counter = snapshot.counter || gcCounter_(identity.email, gcToday_(), false).values;
   const frames = snapshot.frames || gcFrames_(identity.email);
   const christmas = gcChristmasView_(identity.email, false);
+  const inventory = snapshot.inventory || gcInventory_(identity.email, frames);
   return Object.assign({
     gPoint: Number(user.gPoint || 0), runCount: Number(user.runCount || 0), pityCounter: Number(user.pityCounter || 0),
     maxLife: gcNumber_(identity.settings, 'initialLife', 100, 1, 9999) + Number(user.runCount || 0) * gcNumber_(identity.settings, 'lifePerRun', 5, 1, 100),
-    ownedCards: snapshot.ownedCards || gcOwned_(identity.email, frames), lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
+    ownedCards: inventory.ownedCards, lastDeck: user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [],
     frames: frames, christmas: christmas, christmasPurchases: christmas ? christmas.purchases : gcChristmasPurchaseCount_(identity.email),
     missions: gcMissionState_(identity.email, gcToday_()),
     daily: { cpuRewards: Number(counter[2] || 0), onlineRewards: Number(counter[3] || 0), packsBought: Number(counter[5] || 0) },
-  }, extra || {});
+  }, gcCollectionState_(user, inventory), extra || {});
 }
 
 function gcCachedResult_(email, action, requestId) {
@@ -1050,32 +1110,61 @@ function gcSellCard_(token, payload, requestId) {
   const identity = gcSession_(token, false);
   gcEconomyAccess_(identity);
   gcRequestId_(requestId);
+  const ids = payload.ownedIds === undefined ? [payload.ownedId] : payload.ownedIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length || ids.some(function (id) { return typeof id !== 'string' || !id; })) gcError_('BAD_REQUEST', '売却するカードを確認してください（1〜50枚）');
   return gcWithLock_(function () {
-    if (gcPointLogEntry_(identity.email, 'sell_card', requestId)) return gcCachedResult_(identity.email, 'sell_card', requestId) || gcState_(identity);
-    gcTowerCheckCard_(identity.email, payload.ownedId);
-    const owned = gcOwned_(identity.email);
-    if (owned.length <= 4) gcError_('MIN_CARDS', 'カードは4枚以上残してください');
-    const target = owned.find(function (item) { return item.ownedId === payload.ownedId; });
-    if (!target) gcError_('NOT_OWNED', 'このカードは所持していません');
-    const card = gcCardMaster_().find(function (item) { return item.cardId === target.cardId; });
-    const price = gcNumber_(identity.settings, 'sell' + card.rarity, 10, 0, 100000) + (target.trainingSpent === null ? gcTrainingSpentEstimate_(target.trainLevel, identity.settings) : target.trainingSpent);
+    const receipt = gcPointLogEntry_(identity.email, 'sell_card', requestId);
+    if (receipt) return gcState_(identity, { soldCount: ids.length, saleProceeds: Number(receipt[1]) });
     const sheet = gcSheet_('OwnedCards');
-    const rows = sheet.getDataRange().getValues();
-    const index = rows.findIndex(function (row, i) { return i > 0 && row[0] === target.ownedId && String(row[1]).toLowerCase() === identity.email && !row[6]; });
-    if (index < 1) gcError_('NOT_OWNED', 'このカードは所持していません');
-    sheet.getRange(index + 1, 7).setValue(new Date().toISOString());
-    gcFrameRows_(identity.email).filter(function (item) { return item.row[3] === target.ownedId; }).forEach(function (item) { gcEventSheet_('PlayerFrames').getRange(item.rowNumber, 4).setValue(''); });
+    const inventory = new Map();
+    sheet.getDataRange().getValues().forEach(function (row, index) {
+      if (index && String(row[1]).toLowerCase() === identity.email && !row[6]) inventory.set(row[0], { row: row, number: index + 1 });
+    });
+    if (ids.some(function (id) { return !inventory.has(id); })) gcError_('NOT_OWNED', '所持していないカードは売却できません');
+    if (inventory.size - ids.length < 4) gcError_('MIN_CARDS', 'カードは4枚以上残してください');
+    gcTowerCheckCards_(identity.email, ids);
+    const master = new Map(gcCardMaster_().map(function (card) { return [card.cardId, card]; }));
+    const price = ids.reduce(function (sum, id) {
+      const row = inventory.get(id).row;
+      const card = master.get(row[2]);
+      if (!card) gcError_('NOT_OWNED', 'カード情報を確認できません');
+      const training = row[7] === '' ? gcTrainingSpentEstimate_(Number(row[3] || 0), identity.settings) : Number(row[7] || 0);
+      return sum + gcNumber_(identity.settings, 'sell' + card.rarity, 10, 0, 100000) + training;
+    }, 0);
+    const now = new Date().toISOString();
+    const sold = new Set(ids);
+    const writes = ids.map(function (id) { return { sheet: sheet, row: inventory.get(id).number, column: 7, values: [[now]] }; });
+    gcFrameRows_(identity.email).filter(function (item) { return sold.has(item.row[3]); }).forEach(function (item) {
+      writes.push({ sheet: gcEventSheet_('PlayerFrames'), row: item.rowNumber, column: 4, values: [['']] });
+    });
     const record = gcFindUser_(identity.email);
     const user = gcUserObject_(record);
+    const previousCollection = user.collectionJson;
+    gcRemoveDeckCards_(user, sold);
+    if (user.collectionJson !== previousCollection) gcEnsureCollectionColumn_(record.sheet);
     user.gPoint = Number(user.gPoint || 0) + price;
     user.totalEarned = Number(user.totalEarned || 0) + price;
-    const deck = user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [];
-    if (deck.indexOf(target.ownedId) >= 0) user.lastDeckJson = '';
-    user.updatedAt = new Date().toISOString();
-    gcWriteUser_(record, user);
-    gcPointLog_(identity.email, price, 'sell_card', requestId, user.gPoint);
-    return gcRememberResult_(identity.email, 'sell_card', requestId, gcState_(identity));
+    user.updatedAt = now;
+    const pointLog = gcSheet_('PointLog');
+    writes.push({ sheet: record.sheet, row: record.rowNumber, values: [gcUserValues_(user)] },
+      { sheet: pointLog, row: pointLog.getLastRow() + 1, values: [[Utilities.getUuid(), identity.email, price, 'sell_card', requestId, user.gPoint, now]] });
+    gcCommitEvent_(writes);
+    return gcState_(identity, { soldCount: ids.length, saleProceeds: price }, { user: user });
   });
+}
+
+function gcRemoveDeckCards_(user, removed) {
+  const collection = gcPlayerCollection_(user);
+  let changed = false;
+  collection.presets.forEach(function (preset) {
+    if (preset.slots.some(function (id) { return removed.has(id); })) {
+      preset.slots = preset.slots.map(function (id) { return removed.has(id) ? null : id; });
+      changed = true;
+    }
+  });
+  if (changed) user.collectionJson = JSON.stringify(collection);
+  const deck = user.lastDeckJson ? JSON.parse(user.lastDeckJson) : [];
+  if (deck.some(function (id) { return removed.has(id); })) user.lastDeckJson = '';
 }
 
 function gcTrain_(token, payload, requestId) {
@@ -1142,39 +1231,99 @@ function gcTrain_(token, payload, requestId) {
   });
 }
 
+function gcValidateDeckSlots_(slots, owned, allowEmpty) {
+  if (!Array.isArray(slots) || slots.length !== 4 || slots.some(function (id) { return typeof id !== 'string' && !(allowEmpty && id === null); })) gcError_('BAD_DECK', '異なる所持カードを選んでください');
+  const ids = slots.filter(function (id) { return id !== null; });
+  const cards = new Map(owned.map(function (card) { return [card.ownedId, card.cardId]; }));
+  if (new Set(ids).size !== ids.length || ids.some(function (id) { return !cards.has(id); })) gcError_('BAD_DECK', '異なる所持カードを選んでください');
+  const ssrIds = new Set(gcCardMaster_().filter(function (card) { return card.rarity === 'SSR'; }).map(function (card) { return card.cardId; }));
+  if (ids.filter(function (id) { return ssrIds.has(cards.get(id)); }).length > 1) gcError_('BAD_DECK', 'SSRはデッキに1枚までです');
+}
+
 function gcSaveDeck_(token, payload) {
   const identity = gcSession_(token, false);
   gcEconomyAccess_(identity);
-  if (!Array.isArray(payload.ownedIds) || payload.ownedIds.length !== 4 || new Set(payload.ownedIds).size !== 4) gcError_('BAD_DECK', '異なる所持カードを4枚選んでください');
-  const validate = function (owned) {
-    if (!payload.ownedIds.every(function (id) { return owned.some(function (card) { return card.ownedId === id; }); })) gcError_('BAD_DECK', '所持していないカードは使えません');
-    const master = gcCardMaster_();
-    const ssr = payload.ownedIds.filter(function (id) {
-      const item = owned.find(function (card) { return card.ownedId === id; });
-      return master.some(function (card) { return card.cardId === item.cardId && card.rarity === 'SSR'; });
-    });
-    if (ssr.length > 1) gcError_('BAD_DECK', 'SSRはデッキに1枚までです');
-  };
   const previous = gcUserObject_(identity.record);
   if (previous.lastDeckJson === JSON.stringify(payload.ownedIds)) {
     const frames = gcFrames_(identity.email);
-    const owned = gcOwned_(identity.email, frames);
-    validate(owned);
-    return gcState_(identity, null, { user: previous, ownedCards: owned, frames: frames });
+    const inventory = gcInventory_(identity.email, frames);
+    gcValidateDeckSlots_(payload.ownedIds, inventory.ownedCards, false);
+    return gcState_(identity, null, { user: previous, inventory: inventory, frames: frames });
   }
   const snapshot = gcWithLock_(function () {
     const frames = gcFrames_(identity.email);
-    const owned = gcOwned_(identity.email, frames);
-    validate(owned);
+    const inventory = gcInventory_(identity.email, frames);
+    gcValidateDeckSlots_(payload.ownedIds, inventory.ownedCards, false);
     const record = gcFindUser_(identity.email);
     const user = gcUserObject_(record);
+    if (!user.collectionJson && user.lastDeckJson) {
+      gcEnsureCollectionColumn_(record.sheet);
+      user.collectionJson = JSON.stringify(gcPlayerCollection_(user));
+    }
     user.lastDeckJson = JSON.stringify(payload.ownedIds);
     user.updatedAt = new Date().toISOString();
     gcWriteUser_(record, user);
-    return { user: user, ownedCards: owned, frames: frames };
+    return { user: user, inventory: inventory, frames: frames };
   });
-  // The response is read-only; do not hold the class-wide write lock to build it.
   return gcState_(identity, null, snapshot);
+}
+
+function gcSaveDeckPreset_(token, payload) {
+  const identity = gcSession_(token, false);
+  gcEconomyAccess_(identity);
+  const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+  if (![0, 1, 2].includes(payload.index) || !name || name.length > 16) gcError_('BAD_DECK', 'デッキ名は1〜16文字で入力してください');
+  const snapshot = gcWithLock_(function () {
+    const frames = gcFrames_(identity.email);
+    const inventory = gcInventory_(identity.email, frames);
+    gcValidateDeckSlots_(payload.slots, inventory.ownedCards, true);
+    const record = gcFindUser_(identity.email);
+    const user = gcUserObject_(record);
+    const collection = gcPlayerCollection_(user, gcStarterDeckSlots_(inventory.ownedCards));
+    collection.presets[payload.index] = { name: name, slots: payload.slots };
+    user.collectionJson = JSON.stringify(collection);
+    if (payload.slots.every(Boolean)) user.lastDeckJson = JSON.stringify(payload.slots);
+    user.updatedAt = new Date().toISOString();
+    gcEnsureCollectionColumn_(record.sheet);
+    gcWriteUser_(record, user);
+    return { user: user, inventory: inventory, frames: frames };
+  });
+  return gcState_(identity, null, snapshot);
+}
+
+function gcClaimCollectionRewards_(token, requestId) {
+  const identity = gcSession_(token, false);
+  gcEconomyAccess_(identity);
+  gcRequestId_(requestId);
+  const snapshot = gcWithLock_(function () {
+    const record = gcFindUser_(identity.email);
+    const user = gcUserObject_(record);
+    const frames = gcFrames_(identity.email);
+    const inventory = gcInventory_(identity.email, frames);
+    const collection = gcPlayerCollection_(user, gcStarterDeckSlots_(inventory.ownedCards));
+    if (collection.claimReceipt && collection.claimReceipt.id === requestId) return { user: user, inventory: inventory, frames: frames, awarded: collection.claimReceipt.awarded };
+    const progress = gcCollectionState_(user, inventory);
+    const rewards = progress.collectionRewards.filter(function (tier) { return !tier.claimed && tier.count <= progress.collectionCount; });
+    if (!rewards.length) return { user: user, inventory: inventory, frames: frames, awarded: 0 };
+    const now = new Date().toISOString();
+    let awarded = 0;
+    const entries = rewards.map(function (tier) {
+      awarded += tier.reward;
+      user.gPoint = Number(user.gPoint || 0) + tier.reward;
+      collection.claimed.push(tier.count);
+      return [Utilities.getUuid(), identity.email, tier.reward, 'collection_reward', 'cards:' + tier.count, user.gPoint, now];
+    });
+    user.totalEarned = Number(user.totalEarned || 0) + awarded;
+    user.updatedAt = now;
+    collection.claimReceipt = { id: requestId, awarded: awarded };
+    user.collectionJson = JSON.stringify(collection);
+    gcEnsureCollectionColumn_(record.sheet);
+    const pointLog = gcSheet_('PointLog');
+    gcCommitEvent_([{ sheet: record.sheet, row: record.rowNumber, values: [gcUserValues_(user)] },
+      { sheet: pointLog, row: pointLog.getLastRow() + 1, values: entries }]);
+    return { user: user, inventory: inventory, frames: frames, awarded: awarded };
+  });
+  return gcState_(identity, { awarded: snapshot.awarded }, snapshot);
 }
 
 function gcOpenPack_(token, payload, requestId) {

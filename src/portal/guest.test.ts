@@ -218,3 +218,30 @@ describe('ゲストの端末内保存', () => {
     expect(() => guestAction('openPack', { packId: 'restricted' }, crypto.randomUUID())).toThrow('パックを購入できません');
   });
 });
+
+
+it('ゲストの図鑑は売却後も入手履歴とボーナスを保持し、プリセットの該当枠だけ空く', () => {
+  guestAction('setNickname', { nickname: '図鑑の確認' }, 'catalog-name');
+  const before = guestAction('bootstrap', {}, 'catalog-bootstrap') as BootstrapData;
+  const key = 'g-card-guest-v1';
+  const state = JSON.parse(storage.get(key)!);
+  const added = availableCards.filter((card) => !before.acquiredCardIds?.includes(card.cardId) && !['G023', 'C018', 'P019'].includes(card.cardId)).slice(0, 6)
+    .map(({ cardId }) => ({ cardId, ownedId: crypto.randomUUID(), trainLevel: 0, trainingSpent: 0 }));
+  state.ownedCards.push(...added);
+  storage.set(key, JSON.stringify(state));
+  const base = before.lastDeck;
+  guestAction('saveDeckPreset', { index: 1, name: '確認デッキ', slots: [added[0].ownedId, base[0], null, base[3]] }, 'catalog-preset');
+  const ids = [added[0].ownedId, base[0]];
+  expect(() => guestAction('sellCard', { ownedIds: [...ids, 'missing'] }, 'bad-sale')).toThrow('所持');
+  const sold = guestAction('sellCard', { ownedIds: ids }, 'catalog-sale') as EconomyState;
+  expect(sold.soldCount).toBe(2);
+  expect(sold.acquiredCardIds).toContain(added[0].cardId);
+  expect(sold.deckPresets?.[0].slots).toEqual([null, ...base.slice(1)]);
+  expect(sold.deckPresets?.[1].slots).toEqual([null, null, null, base[3]]);
+  expect(sold.collectionCount).toBe(10);
+  expect((guestAction('sellCard', { ownedIds: ids }, 'catalog-sale') as EconomyState).gPoint).toBe(sold.gPoint);
+  const claimed = guestAction('claimCollectionRewards', {}, 'catalog-claim') as EconomyState;
+  expect(claimed.gPoint).toBe(sold.gPoint + 100);
+  expect((guestAction('claimCollectionRewards', {}, 'catalog-reclaim') as EconomyState).awarded).toBe(0);
+  expect((guestAction('bootstrap', {}, 'catalog-reload') as BootstrapData).collectionRewards?.[0].claimed).toBe(true);
+});

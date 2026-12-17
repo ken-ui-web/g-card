@@ -1,3 +1,7 @@
+import { DeckPresetPicker } from './DeckPresetPicker';
+import { CollectionRewards } from './CollectionRewards';
+import { currentDeckPresets } from './collection';
+import { toDeckSlots, type DeckSlots } from '../data/deckSlots';
 import { FusionLabel } from '../components/FusionLabel';
 import { LoadingState } from '../components/LoadingState';
 import { FramedArt } from '../components/FramedArt';
@@ -40,11 +44,11 @@ function CardTile({ card, owned, frameId, children, className = '' }: { card: Ca
   return <article ref={effectsRef} className={`economy-card panel economy-card--${card.rarity.toLowerCase()} ${className}`}><FramedArt frameId={frameId ?? owned?.frameId}><span className="fusion-art"><img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="economy-card__body"><h3><span className="economy-card__title" title={card.name}>{card.name}</span><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></h3><p className="economy-card__effect" title={text}>{text}</p>{owned && card.type === 'rock' && <p>筋トレ +{owned.trainLevel}{baseDamage !== undefined ? ` · 最終ダメージ ${baseDamage + (owned.trainLevel + card.trainingBonus) * card.trainingMultiplier}` : ''}</p>}{children}</div></article>;
 }
 
-function CatalogCard({ card, count }: { card: CardMaster; count: number }) {
-  const effectsRef = useVisibleEffects<HTMLElement>(['SR', 'SSR'].includes(card.rarity));
-  return <article ref={effectsRef} className={`economy-card panel economy-card--${card.rarity.toLowerCase()}`}>
-    <img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" className={count ? '' : 'is-locked'} alt={count ? `${card.name}のカード表面` : '未所持のカード'} />
-    <div className="economy-card__name"><strong>{count ? card.name : '未所持のカード'}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div><small>所持 {count} 枚</small>
+function CatalogCard({ card, count, acquired }: { card: CardMaster; count: number; acquired: boolean }) {
+  const effectsRef = useVisibleEffects<HTMLElement>(acquired && ['SR', 'SSR'].includes(card.rarity));
+  return <article ref={effectsRef} className={`economy-card panel ${acquired ? `economy-card--${card.rarity.toLowerCase()}` : ''}`}>
+    <img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" className={acquired ? '' : 'is-locked'} alt={acquired ? `${card.name}のカード表面` : '未入手のカード'} />
+    <div className="economy-card__name"><strong>{acquired ? card.name : '未入手のカード'}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div><small>{acquired && !count ? '入手済み · ' : ''}所持 {count} 枚</small>
   </article>;
 }
 
@@ -112,11 +116,18 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
   const busyRef = useRef(false);
   const [message, setMessage] = useState('');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [selected, setSelected] = useState<(string | null)[]>(() => {
+  const [presetIndex, setPresetIndex] = useState(0);
+  const [presetName, setPresetName] = useState(data.deckPresets?.[0]?.name ?? 'デッキ1');
+  const [bulkSale, setBulkSale] = useState(false);
+  const [saleIds, setSaleIds] = useState<string[]>([]);
+  const [confirmSale, setConfirmSale] = useState(false);
+  const [selected, setSelected] = useState<DeckSlots>(() => {
     const playable = data.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId));
     const valid = data.lastDeck.filter((id) => playable.some((card) => card.ownedId === id));
-    const initial = valid.length === 4 ? valid : playable.slice(0, 4).map((card) => card.ownedId);
-    return Array.from({ length: 4 }, (_, index) => initial[index] ?? null);
+    if (data.deckPresets?.[0]) {
+      return currentDeckPresets(data.deckPresets, data.lastDeck, playable.map((card) => card.ownedId))[0].slots;
+    }
+    return toDeckSlots(valid.length === 4 ? valid : playable.slice(0, 4).map((card) => card.ownedId));
   });
   const [trainingDraft, setTrainingDraft] = useState<TrainingDraft | null>(() => readTrainingDraft(session));
   const trainingDraftRef = useRef(trainingDraft);
@@ -132,7 +143,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
   useEffect(() => { const stored = readTrainingDraft(session); trainingDraftRef.current = stored; setTrainingDraft(stored); setShowTrainingConfirm(false); }, [session]);
   useEffect(() => {
     setSelected((current) => {
-      const next = current.map((id) => id && !data.ownedCards.some((owned) => owned.ownedId === id) ? null : id);
+      const next = current.map((id) => id && !data.ownedCards.some((owned) => owned.ownedId === id) ? null : id) as DeckSlots;
       return next.every((id, index) => id === current[index]) ? current : next;
     });
   }, [data.ownedCards]);
@@ -150,7 +161,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
       if (result.completedMissions?.length) setMessage((before) => `${before}　ミッション達成：${result.completedMissions!.map((item) => `${item.label} +${item.reward}G`).join('、')}`);
       setFeedback({ ...(plan?.done(result) ?? { title: '保存完了！', detail: success(result) }), phase: 'done', balance: result.gPoint, missions: result.completedMissions });
       if (action === 'openPack') playSfx((result.acquired ?? []).some((item) => ['SR', 'SSR'].includes(cardById(item.cardId)?.rarity ?? '')) ? 'rare' : 'pack');
-      else if (action === 'buyCard' || action === 'train') playSfx('point');
+      else if (action === 'buyCard' || action === 'sellCard' || action === 'claimCollectionRewards' || action === 'train') playSfx('point');
       return result;
     } catch (error) { const detail = (error as Error).message; setMessage(detail); setFeedback({ phase: 'error', title: '処理できませんでした', detail }); return null; }
     finally { busyRef.current = false; setBusy(false); }
@@ -329,15 +340,72 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
     if (emptyIndex < 0 || current.includes(ownedId)) return current;
     const card = cardById(data.ownedCards.find((item) => item.ownedId === ownedId)?.cardId ?? '');
     if (!card || (card.rarity === 'SSR' && current.some((id) => cardById(data.ownedCards.find((item) => item.ownedId === id)?.cardId ?? '')?.rarity === 'SSR'))) return current;
-    const next = [...current];
+    const next = [...current] as DeckSlots;
     next[emptyIndex] = ownedId;
     return next;
   });
   const ownedSorted = [...data.ownedCards].sort((a, b) => compareCards(cardById(a.cardId)!, cardById(b.cardId)!));
   const candidates = ownedSorted.filter((owned) => cardById(owned.cardId)?.type === deckTypeTab && !selectedIds.includes(owned.ownedId));
+  const presets = currentDeckPresets(data.deckPresets, data.lastDeck, data.ownedCards.filter((owned) => availableCards.some((card) => card.cardId === owned.cardId)).map((owned) => owned.ownedId));
+  const acquiredIds = new Set(data.acquiredCardIds ?? data.ownedCards.map((item) => item.cardId));
+  const ownedCounts = new Map<string, number>();
+  for (const owned of data.ownedCards) ownedCounts.set(owned.cardId, (ownedCounts.get(owned.cardId) ?? 0) + 1);
+  const usedIds = new Set([...data.lastDeck, ...selectedIds, ...presets.flatMap((preset) => preset.slots)]);
+  const saleItems = ownedSorted.filter((owned) => saleIds.includes(owned.ownedId)).map((owned) => ({ owned, card: cardById(owned.cardId)! }));
+  const saleLimit = Math.min(50, Math.max(0, data.ownedCards.length - 4));
+  const totalSale = saleItems.reduce((total, item) => total + salePrice(data, item.owned, item.card), 0);
+  const saleHasDeckCards = saleItems.some(({ owned }) => usedIds.has(owned.ownedId));
+  const saleHasTrainedCards = saleItems.some(({ owned }) => owned.trainLevel > 0);
+  const saleHasFrames = saleItems.some(({ owned }) => owned.frameId);
+  const saleTraining = saleItems.reduce((total, item) => total + salePrice(data, item.owned, item.card) - (data.economy.sellPrices[item.card.rarity] ?? 0), 0);
+  const closeBulkSale = () => { setBulkSale(false); setSaleIds([]); setConfirmSale(false); };
+  const pickPreset = (index: number, slots: DeckSlots) => {
+    if (index === presetIndex) return;
+    const saved = presets[presetIndex];
+    if ((presetName.trim() !== saved.name || selected.some((id, position) => id !== saved.slots[position])) && !window.confirm('保存していない変更があります。別のデッキに切り替えますか？')) return;
+    setPresetIndex(index);
+    setPresetName(presets[index].name);
+    setSelected(slots);
+  };
+  const sellSelection = async () => {
+    setConfirmSale(false);
+    const result = await transact('sellCard', { ownedIds: saleItems.map(({ owned }) => owned.ownedId) },
+      (state) => `${state.soldCount}枚を売却しました。`, {
+        working: 'カードをまとめて売却中…',
+        done: (state) => ({ title: '売却完了！', detail: `${state.soldCount}枚を売却し、${state.saleProceeds?.toLocaleString()}Gを受け取りました。`, icon: 'coin' }),
+      });
+    if (result) closeBulkSale();
+  };
+
   return <>{feedbackOverlay}<section className={pageClass}><p className="eyebrow">MY COLLECTION</p><h1>デッキ・図鑑</h1><CardSizeToggle compact={compactCards} onToggle={toggleCardSize} />
     <div className="collection-tabs" role="tablist" aria-label="デッキと図鑑">{(data.christmas || data.profile.role === 'admin' || data.ownedCards.some(item => ['G023','C018','P019'].includes(item.cardId))) && <button type="button" role="tab" aria-selected={collectionTab === 'fusion'} onClick={() => setCollectionTab('fusion')}>イベント合成</button>}<button type="button" role="tab" aria-selected={collectionTab === 'deck'} onClick={() => setCollectionTab('deck')}>デッキ</button><button type="button" role="tab" aria-selected={collectionTab === 'catalog'} onClick={() => setCollectionTab('catalog')}>図鑑</button>{(data.christmas || data.frames?.length) ? <button type="button" role="tab" aria-selected={collectionTab === 'frames'} onClick={() => setCollectionTab('frames')}>フレーム{data.frames?.length ? ' ❄' : ''}</button> : null}</div>
-    {collectionTab === 'fusion' ? <Suspense fallback={<LoadingState text="合成画面を準備中" />}><FusionCollection data={data} session={session} onState={onState} /></Suspense> : collectionTab === 'frames' ? <FrameCollection data={data} session={session} onChange={onState} /> : collectionTab === 'deck' ? <div role="tabpanel"><p>所持カードから４枚選びます。SSRは1枚までです。同じ名前でも、所持カードごとに筋トレ値は異なります。</p>
+    {confirmSale && createPortal(<div className="economy-feedback-backdrop"><div className="economy-pack-confirm panel" role="dialog" aria-modal="true" aria-label="まとめ売りの確認">
+      <h2>{saleItems.length}枚を売却しますか？</h2>
+      <p>受取額 <strong>{totalSale.toLocaleString()}G</strong>（うち筋トレ分 {saleTraining.toLocaleString()}G）</p>
+      <ul className="bulk-sale__receipt">{saleItems.map(({ owned, card }) => <li key={owned.ownedId}>{card.name}{owned.trainLevel > 0 ? ` · 筋トレ＋${owned.trainLevel}` : ''}{usedIds.has(owned.ownedId) ? ' · デッキに登録中' : ''}{owned.frameId ? ' · フレーム付き' : ''}</li>)}</ul>
+      {saleHasDeckCards && <p>売却したカードのデッキ枠は空欄になります。</p>}
+      {saleHasTrainedCards && <p>売却したカードの筋トレ値は失われます。</p>}
+      {saleHasFrames && <p>装着していたフレームは外れて手元に残ります。</p>}
+      <div className="button-row"><button type="button" className="button button--ghost" autoFocus onClick={() => setConfirmSale(false)}>戻る</button><button type="button" className="button button--primary" disabled={busy || !saleItems.length || saleItems.length > saleLimit} onClick={() => void sellSelection()}>この内容で売却</button></div>
+    </div></div>, document.body)}
+    {collectionTab === 'fusion' ? <Suspense fallback={<LoadingState text="合成画面を準備中" />}><FusionCollection data={data} session={session} onState={onState} /></Suspense> : collectionTab === 'frames' ? <FrameCollection data={data} session={session} onChange={onState} /> : collectionTab === 'deck' && bulkSale ? <div role="tabpanel" className="bulk-sale">
+      <div className="bulk-sale__toolbar panel">
+        <div><h2>まとめて売る</h2><p>{saleItems.length}枚選択 · 受取額 {totalSale.toLocaleString()}G</p></div>
+        <div className="button-row"><button type="button" className="button button--ghost" disabled={busy} onClick={closeBulkSale}>デッキに戻る</button><button type="button" className="button button--primary" disabled={busy || !saleItems.length || saleItems.length > saleLimit} onClick={() => setConfirmSale(true)}>売却を確認</button></div>
+      </div>
+      <p>所持カードは4枚以上残してください。一度に{saleLimit}枚まで売却できます。</p>
+      <div className="economy-grid">{ownedSorted.map((owned) => {
+        const card = cardById(owned.cardId)!;
+        const checked = saleIds.includes(owned.ownedId);
+        return <CardTile card={card} owned={owned} key={owned.ownedId} className={checked ? 'bulk-sale__selected' : ''}><label className="bulk-sale__option">
+          <input type="checkbox" aria-label={`${card.name}を売却対象にする`} checked={checked} disabled={busy || !checked && saleItems.length >= saleLimit} onChange={() => setSaleIds((ids) => checked ? ids.filter((id) => id !== owned.ownedId) : [...ids, owned.ownedId])} />
+          <span>＋{salePrice(data, owned, card).toLocaleString()}G{usedIds.has(owned.ownedId) && <small>デッキに登録中</small>}</span>
+        </label></CardTile>;
+      })}</div>
+    </div> : collectionTab === 'deck' ? <div role="tabpanel"><div className="deck-preset-editor">
+      <DeckPresetPicker presets={presets} selected={presetIndex} disabled={busy} onSelect={pickPreset} />
+      <div className="deck-preset-editor__controls"><label>デッキ名<input type="text" maxLength={16} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label><button type="button" className="button button--ghost" disabled={busy || !saleLimit} onClick={() => setBulkSale(true)}>まとめて売る</button></div>
+      </div><p>各デッキは4枚、SSRは1枚までです。4枚そろうと対戦で選べます。</p>
       <div className="deck-selection-heading"><h2>選択中のカード</h2><span>{selectedIds.length} / 4 枚</span></div>
       <div className="deck-slots" aria-label="選択中の４枚">
         {selected.map((ownedId, index) => {
@@ -345,7 +413,7 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
           const card = owned ? cardById(owned.cardId) : null;
           return <div className={`deck-slot panel${card ? ` economy-card--${card.rarity.toLowerCase()}` : ' deck-slot--empty'}`} key={index}>
             <span className="deck-slot__number">{index + 1}枚目</span>
-            {card ? <><FramedArt frameId={owned?.frameId}><span className="fusion-art"><img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id))}>外す</button></>
+            {card ? <><FramedArt frameId={owned?.frameId}><span className="fusion-art"><img src={cardArtUrl(card.image, 'preview')} loading="lazy" decoding="async" alt={`${card.name}のカード表面`} /><FusionLabel cardId={card.cardId} trainLevel={owned?.trainLevel} fusionUsed={owned?.fusionUsed} /></span></FramedArt><div className="deck-slot__details"><strong title={card.name}>{card.name}</strong><span className={`economy-rarity economy-rarity--${card.rarity.toLowerCase()}`}>{card.rarity}</span></div>{card.type === 'rock' && <small>筋トレ +{owned?.trainLevel ?? 0}</small>}<button type="button" className="deck-slot__remove" aria-label={`${card.name}を外す`} onClick={() => setSelected((current) => current.map((id, slot) => slot === index ? null : id) as DeckSlots)}>外す</button></>
               : <span className="deck-slot__placeholder">空き</span>}
           </div>;
         })}
@@ -355,8 +423,15 @@ export function EconomyPages({ page, session, data, onState, onRefreshShop }: { 
       <div id="deck-candidates" role="tabpanel" aria-labelledby={`deck-tab-${deckTypeTab}`}>
         {candidates.length ? <div className="economy-grid">{candidates.map((owned) => { const card = cardById(owned.cardId)!; const playable = availableCards.some((item) => item.cardId === owned.cardId); return <CardTile key={owned.ownedId} card={card} owned={owned}><button type="button" className="button button--ghost" disabled={!playable || selectedIds.length >= 4 || (card.rarity === 'SSR' && selectedSsr >= 1)} onClick={() => addToDeck(owned.ownedId)}>{!playable ? '対戦対応待ち' : 'デッキに入れる'}</button><button type="button" className="economy-sell" disabled={busy || data.ownedCards.length <= 4} onClick={() => { if (owned.trainLevel > 0 && !window.confirm(`筋トレに使ったGも含めて${salePrice(data, owned, card)}Gで売却します。筋トレ値は失われます。よろしいですか？`)) return; void transact('sellCard', { ownedId: owned.ownedId }, (result) => `${card.name}を売却しました。所持 ${result.gPoint}G`, { working: `${card.name}を売却中…`, workingImage: cardImage(card), workingKind: 'card', done: () => ({ title: '売却完了！', detail: `${card.name}を売却し、${salePrice(data, owned, card)}Gを受け取りました。`, icon: 'coin' }) }); }}>売却する（+{salePrice(data, owned, card)}G）</button></CardTile>; })}</div> : <p className="deck-candidates-empty">この種類で選べるカードはありません。</p>}
       </div>
-      <div className="button-row"><button className="button button--primary" disabled={busy || selectedIds.length !== 4 || selectedSsr > 1} onClick={() => { void transact('saveDeck', { ownedIds: selectedIds }, () => 'デッキを保存しました。'); }}>この４枚を保存</button><a className="button button--ghost" href="#/battle">対戦する</a></div>
+      <div className="button-row"><button className="button button--primary" disabled={busy || !presetName.trim() || selectedSsr > 1} onClick={() => { void transact('saveDeckPreset', { index: presetIndex, name: presetName.trim(), slots: selected }, () => 'デッキを保存しました。'); }}>このデッキを保存</button><a className="button button--ghost" href="#/battle">対戦する</a></div>
     </div>
-      : <div role="tabpanel"><p>カードはグー、チョキ、パーの順です。まだ持っていないカードは暗く表示されます。</p><div className="economy-grid economy-catalog">{data.cardMaster.filter((card) => card.image).sort(compareCards).map((card) => { const count = data.ownedCards.filter((owned) => owned.cardId === card.cardId).length; return <CatalogCard key={card.cardId} card={card} count={count} />; })}</div></div>}
+      : <div role="tabpanel">
+        {data.collectionRewards?.length ? <CollectionRewards count={data.collectionCount ?? 0} tiers={data.collectionRewards} busy={busy} onClaim={() => {
+          void transact('claimCollectionRewards', {}, (state) => state.awarded ? `図鑑ボーナス＋${state.awarded}G` : '受け取れるボーナスを確認しました。', {
+            working: '図鑑ボーナスを確認中…', done: (state) => ({ title: state.awarded ? '図鑑ボーナス獲得！' : '受取状況を更新しました', detail: state.awarded ? `＋${state.awarded}Gを受け取りました。` : undefined, icon: 'coin' }),
+          });
+        }} /> : null}
+        <div className="economy-grid economy-catalog">{data.cardMaster.filter((card) => card.image).sort(compareCards).map((card) => <CatalogCard key={card.cardId} card={card} count={ownedCounts.get(card.cardId) ?? 0} acquired={acquiredIds.has(card.cardId)} />)}</div>
+      </div>}
     {message && <p className="economy-message" role="status">{message}</p>}<a className="button button--ghost" href="#/home">ホームへ戻る</a></section></>;
 }

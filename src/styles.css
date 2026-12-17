@@ -709,3 +709,39 @@ h1,h2,h3,p{overflow-wrap:anywhere}
 .tower-badge small { font-weight: 600; }
 .tower-badge img { width: 3rem; height: 3rem; object-fit: contain; flex: 0 0 auto; }
 .portal-tower .portal-icon { width: 1.75rem; height: 1.75rem; flex: 0 0 auto; }
+
+.deck-preset-editor, .collection-rewards {
+  margin: 16px 0;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #aab9e049;
+  border-radius: 16px;
+  background: #101c37;
+}
+.deck-preset-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.deck-preset-picker > strong { width: 100%; }
+.deck-preset-picker button { display: flex; flex: 1 1 7rem; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; padding-inline: 10px; }
+.deck-preset-picker button span { overflow-wrap: anywhere; }
+.deck-preset-picker button small { white-space: nowrap; }
+.deck-preset-editor__controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 12px; }
+.deck-preset-editor__controls label { display: grid; gap: 5px; flex: 1 1 12rem; font-size: .9rem; }
+.deck-preset-editor__controls input { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #aab9e063; border-radius: 8px; background: #172348; color: inherit; }
+.battle-deck-actions + .deck-preset-picker, .deck-page > .deck-preset-picker { margin: 12px 0; }
+.bulk-sale__toolbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; background: #141f3d; }
+.bulk-sale__toolbar h2, .bulk-sale__toolbar p { margin: 0; }
+.bulk-sale__toolbar p { color: #ffdc75; }
+.bulk-sale__toolbar .button-row { margin: 0; }
+.bulk-sale__option { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px; color: #ffdc75; cursor: pointer; }
+.bulk-sale__option input { width: 18px; height: 18px; margin: 0; accent-color: #ffd449; }
+.bulk-sale__option small { display: block; color: #cbd8ed; }
+.bulk-sale__selected { outline: 2px solid #ffd449; outline-offset: -2px; }
+.bulk-sale__receipt { margin: 10px 0; max-height: 28vh; overflow: auto; padding-left: 1.4rem; }
+.collection-rewards__heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.collection-rewards__heading h2 { margin: 0; }
+.collection-rewards__heading strong { color: #ffdc75; }
+.collection-rewards progress { width: 100%; height: 10px; margin-top: 10px; accent-color: #ffd449; }
+.collection-rewards p { margin: 8px 0; color: #ccd9ee; }
+.collection-rewards__tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; padding: 0; list-style: none; }
+.collection-rewards__tiers li { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid #aab9e049; border-radius: 10px; }
+.collection-rewards__tiers li[data-earned=true] { border-color: #ffd449; }
+.collection-rewards__tiers strong { color: #ffdc75; }
+.collection-rewards__tiers small { color: #cbd8ed; }
